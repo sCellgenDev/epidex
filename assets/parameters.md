@@ -18,7 +18,7 @@ Parameters are grouped in three levels:
 - **Intermediate** — properties of the experiment rather than of the run:
   which enzymes were used, how far a cut site may sit from its motif, which
   contigs to report on, what counts as a cell. The defaults suit the standard
-  MAbID assay on a mammalian reference; change them when the experiment
+  ChromaPlex assay on a mammalian reference; change them when the experiment
   differs, not to tune performance.
 - **Advanced** — diagnostic, chemistry internals and plumbing. Several carry
   the measurement that chose the default, which is what tells you what you
@@ -56,7 +56,7 @@ than the experiment. They belong on the workbook's Site sheet (for
 | `input` | – | The data: the directory holding the library's `gDNA/` and `cDNA/` FASTQ directories. Left unset, they are looked for beside the workbook. One library, so one workbook; ignored with a `.csv`, which names its FASTQs itself |
 | `outdir` | – | Where results go. The work directory is created beside it, as `<parent of outdir>/work`, unless `-w` says otherwise |
 | `site_config` | – | The site config: where the references live, which SLURM queue, the machine's resource ceilings. Loaded like `-c`, under a name that does not collide with `--config`; `-c` still works for any other config file |
-| `trace`, `report`, `timeline` | `true` | Execution reports, written to `<outdir>/pipeline_info/`. On by default: every timing in [performance.md](performance.md) came out of one |
+| `trace`, `report`, `timeline` | `true` | Execution reports, written to `<outdir>/pipeline_info/`. On by default: the performance measurements were taken from them ([performance.md](performance.md)) |
 
 **`genomes`** — which references this run uses. Any of:
 
@@ -776,7 +776,7 @@ replace the derived value.
 **`chunk_size`** (`null`; reads per chunk) — reads per FASTQ chunk. `null`
 derives it from the size of R1: aim for 32 chunks, clamped to 1–10M reads.
 Measured to suit both GRCh38 (the two-genome library: 7.96M × 32) and the 28 Gbp axolotl
-assembly (the axolotl library: 3.2M × 32), see [performance.md](performance.md). A
+assembly (the axolotl library: 3.2M × 32) ([performance.md](performance.md)). A
 subsampled library falls under the floor and becomes a single chunk, so
 `conf/local-small.config` sets 500000 to exercise chunking.
 

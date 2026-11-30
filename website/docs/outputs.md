@@ -115,8 +115,8 @@ Notable tags:
 ### `mR` and `mQ`: reads placed by their mate
 
 Present only when `rescue_cis_ties` is on, and only on the pairs it moved.
-[cis_rescue.md](dev/rescue.md) explains the stage in full — what follows is the
-tag reference.
+What follows is the tag reference ([The cis rescue](dev/rescue.md) explains the
+stage in full).
 
 `trans` says the aligner put a fragment's two mates on different contigs. Where
 a mate has another alignment scoring at least as well as the one that won, that
@@ -141,7 +141,7 @@ a pair is left as `trans`.
 | `mQ` | |
 |---|---|
 | `0` | the pair sits equally well in two different places. 70.4% of axolotl candidate rescues, 16.2% of hg38's — rejected at any default |
-| `50` | the `rescue_min_margin` default, set from the `oD` calibration in [cis_rescue.md](dev/rescue.md) |
+| `50` | the `rescue_min_margin` default, set from an `oD` calibration ([The cis rescue](dev/rescue.md)) |
 | `255` | nothing else can hold this pair |
 
 A rescued read skips the MAPQ filter: MAPQ reflects how many equally good

@@ -2,8 +2,8 @@
 
 epidex needs four things on the machine that runs it:
 
-1. **Host software:** Nextflow (with Java) and a container runtime.
-2. **The pipeline:** a clone of the epidex repository.
+1. **The pipeline:** a clone of the epidex repository.
+2. **Host software:** Nextflow (with Java) and a container runtime.
 3. **The container image**, which holds every tool the pipeline runs.
 4. **A reference** for each genome you map to.
 
@@ -19,7 +19,44 @@ from building the image (10 to 30 minutes) and downloading references.
 | macOS | Apptainer does not run on macOS. Run epidex inside a Linux virtual machine (Apptainer's documentation suggests [Lima](https://lima-vm.io)), or use the `docker` profile with a Docker image you build yourself: the repository ships only the Apptainer recipe |
 | Windows | Not supported |
 
-## 1. Host software
+## 1. The pipeline
+
+```bash
+git clone https://github.com/scellgendev/epidex.git
+```
+
+The clone holds the pipeline, its launcher `epidex` and the workbook
+templates. It holds no test data and no references. The `website/` directory
+is the source of this site and is not needed to run anything. The rest of
+this documentation writes `<pipeline_dir>` for the clone.
+
+Put the launcher on your `PATH`, so `epidex` works from any directory, in
+Slurm jobs too:
+
+=== "Linux and clusters (bash)"
+
+    ```bash
+    cd epidex
+    echo "export PATH=\"$PWD:\$PATH\"" >> ~/.bashrc
+    source ~/.bashrc
+    ```
+
+    On most clusters a login shell reads `~/.bashrc` through
+    `~/.bash_profile`. If `epidex` is not found after logging in again, add
+    the same line to `~/.bash_profile`.
+
+=== "macOS (zsh)"
+
+    ```bash
+    cd epidex
+    echo "export PATH=\"$PWD:\$PATH\"" >> ~/.zshrc
+    source ~/.zshrc
+    ```
+
+`$PWD` is written out as the clone's full path when the line is added, so it
+keeps working from anywhere. Check with `command -v epidex`.
+
+## 2. Host software
 
 | Software | Version | Why |
 |---|---|---|
@@ -30,13 +67,12 @@ from building the image (10 to 30 minutes) and downloading references.
 
 === "micromamba or conda"
 
-    The repository's `environment.yml` holds Nextflow, Java 17 and Python with
+    The clone's `environment.yml` holds Nextflow, Java 17 and Python with
     openpyxl. The container runtime is not in it: install that system-wide,
     or load the cluster's module.
 
     ```bash
-    git clone https://github.com/scellgendev/epidex.git
-    micromamba create -f epidex/environment.yml     # or: conda env create -f epidex/environment.yml
+    micromamba create -f <pipeline_dir>/environment.yml     # or: conda env create -f ...
     micromamba activate epidex
     nextflow -version
     ```
@@ -65,28 +101,6 @@ from building the image (10 to 30 minutes) and downloading references.
     Load the same modules in the job that runs Nextflow (see
     [Running epidex](running.md#on-a-slurm-cluster)).
 
-## 2. The pipeline
-
-```bash
-git clone https://github.com/scellgendev/epidex.git
-cd epidex
-./epidex --help
-```
-
-`./epidex` is the launcher. To call it as `epidex` from anywhere, link it
-into a directory on your `PATH`:
-
-```bash
-ln -s "$PWD/epidex" ~/bin/epidex
-```
-
-The rest of this documentation writes `epidex` for it, and `<pipeline_dir>`
-for the clone.
-
-The clone holds the pipeline and the workbook templates. It holds no test data
-and no references. The `website/` directory is the source of this site and is
-not needed to run anything.
-
 ## 3. The container image
 
 Every task runs in one image, `epidex-<version>.sif`, which the pipeline
@@ -94,6 +108,7 @@ expects in its own directory. Build it there, on the machine (or cluster) that
 will run it:
 
 ```bash
+cd <pipeline_dir>
 containers/build_image.sh            # writes epidex-0.3.0.sif next to main.nf
 ```
 
@@ -168,6 +183,12 @@ workbook's Site sheet. A single reference can also be given by path:
 `--fasta /refs/GRCm39.fa.gz --gtf /refs/GRCm39.116.gtf.gz`.
 
 ## 5. Check the installation
+
+The launcher is on your `PATH`:
+
+```bash
+epidex --help
+```
 
 The image:
 

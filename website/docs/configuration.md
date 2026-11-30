@@ -224,7 +224,7 @@ aligned.
 | `motif_upstream` | `10` | Maximum `oD` upstream of the assigned cut site |
 | `motif_downstream` | `4` | …and downstream |
 | `require_mate_cut_site` | `true` | `pe` only: **both** aligned mates must start on a restriction site, not only R1 — see below |
-| `count_trans_pairs` | `false` | Count pairs whose mates aligned to different contigs in the matrices and tracks — see [cis_rescue.md](dev/rescue.md#what-a-pair-that-stays-trans-contributes) |
+| `count_trans_pairs` | `false` | Count pairs whose mates aligned to different contigs in the matrices and tracks ([The cis rescue](dev/rescue.md#what-a-pair-that-stays-trans-contributes)) |
 | `allow_one_dpm` | `false` | Accept fragments with one resolved DPM — see [below](#allow_one_dpm-counting-a-fragment-whose-second-dpm-did-not-resolve) |
 | `align_incomplete_barcodes` | `false` | Single-cell: also align reads whose barcode did not resolve (never counted, and slow to align) — see [parameters](modules/parameters.md) |
 | `minimap2_args` | `''` | Extra flags, appended after the derived ones: they add to the `sr` preset and override any option given twice. Not needed for large references, whose `-I` and `--split-prefix` are derived. See [parameters.md](modules/parameters.md#alignment) |
@@ -572,7 +572,7 @@ ignored.
 It is safe on a cDNA library, which has no DPM: a fragment is only required to
 have "at least one DPM" where the layout has DPM slots.
 
-A MAbID fragment carries two DPM ligations. Normally both must resolve for the
+A ChromaPlex fragment carries two DPM ligations. Normally both must resolve for the
 fragment to demultiplex at all, so a fragment with one readable DPM is rejected
 as `barcode_incomplete`. Measured on the two-genome library, that is **9.4%** of mapped
 reads on hg38 (127,314 of 1,355,833) and **11.8%** on mm10 (53,427 of 451,317).

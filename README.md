@@ -1,6 +1,6 @@
 # epidex
 
-A Nextflow pipeline for MAbID libraries. MAbID libraries carry
+A Nextflow pipeline for ChromaPlex libraries. ChromaPlex libraries carry
 antibody-barcoded chromatin (gDNA) and, optionally, the matched transcriptome
 (cDNA), in single-cell or bulk format.
 
@@ -107,23 +107,6 @@ FASTQ pair    ──▶ split into chunks
                      ▼
                   QC report            one HTML per reference genome
 ```
-
-## Key design points
-
-- **The 5' DPM is never trimmed.** The aligner soft-clips it, and the tagger
-  subtracts its known length to recover the restriction cut site. The read
-  therefore starts where the genome was cut, and the cut-site distance test
-  measures the digest, not the trimming.
-- **Every read pair contributes two ligation events**, because a fragment
-  carries two DPMs. This holds in every read mode: `gdna_read_mode` decides
-  what is mapped, not what is counted.
-- **The proper-pair flag is never used as a filter.** Religated pairs that
-  map to distant loci are real signal, not artefacts. They are tagged with
-  their mate's contig and cis/trans topology and kept in the tagged BAM.
-  Whether trans pairs are counted in the matrices and tracks is a separate
-  setting, `count_trans_pairs`.
-- **One container image** holds every tool. Once it is built, a run needs no
-  network access.
 
 ## Citation
 

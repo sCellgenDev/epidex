@@ -15,21 +15,20 @@ Every abbreviation used on this site, with its expansion.
 
 ## The assay
 
-What MAbID is and what the chemistry produces.
+What ChromaPlex is and what the chemistry produces.
 
 <div class="io-table" markdown>
 
 | Term | Meaning |
 |---|---|
-| `MAbID` | Multiplexing Antibodies by barcode IDentification — antibody-DNA conjugates deposit a barcode at the genomic location of their epitope |
-| `ChromaPlex` | The single-cell kit: the MAbID chemistry with three rounds of combinatorial cell barcoding. Bulk workbooks share the name, with the bulkMAbID kits |
+| `ChromaPlex` | The antibody-barcoding chemistry, and its single-cell kit: antibody-DNA conjugates ligate a DPM barcode next to their epitope, and three rounds of combinatorial barcoding name the cell. Bulk workbooks share the name, with the bulkMAbID kits |
 | `ChromaPlex-Tx` | ChromaPlex with the transcriptome (cDNA) library added |
 | `ChromaFlex` | The bulk workbook layout for secondary antibodies: one column per sample, in which a DPM may report a different target |
 | `DPM` | DNA Phosphate Modified adapter — the antibody-specific barcode ligated to blunt-end genomic fragments |
 | `DPMs` | DNA Phosphate Modified adapters — the antibody-specific barcodes ligated to blunt-end genomic fragments |
 | `RPM` | RNA Phosphate Modified adapter — the DPM's transcriptome counterpart |
-| `gDNA` | Genomic DNA — the chromatin modality of a MAbID library |
-| `cDNA` | Complementary DNA — the transcriptome modality of a MAbID library |
+| `gDNA` | Genomic DNA — the chromatin modality of a ChromaPlex library |
+| `cDNA` | Complementary DNA — the transcriptome modality of a ChromaPlex library |
 | `epitope` | The antibody target a DPM reports, e.g. H3K27me3 |
 | `AluI` | Restriction enzyme cutting AG^CT |
 | `HpyCH4V` | Restriction enzyme cutting TG^CA |
@@ -166,7 +165,7 @@ Scheduling, memory and the machinery underneath.
 
 ### `oD` -- the offset distance
 
-A MAbID read does not start at an arbitrary genomic position: the fragment was
+A ChromaPlex read does not start at an arbitrary genomic position: the fragment was
 cut by AluI or HpyCH4V, so R1 begins **at a restriction site**. `oD` is the
 signed distance, in bp, between where the read's 5' end actually is and the cut
 site the tagger assigned to it.
@@ -192,7 +191,7 @@ report the same antibody.
 | | |
 |---|---|
 | **homotone** | Both ligations name the same epitope. `ep` reads `H3K27ac_H3K27ac` |
-| **heterotone** | They disagree. `ep` reads `H3K9me3_H3K27me3`. These are the co-occurrence events -- the thing multiplexed MAbID exists to measure |
+| **heterotone** | They disagree. `ep` reads `H3K9me3_H3K27me3`. These are the co-occurrence events -- the thing multiplexed ChromaPlex exists to measure |
 | **all** | Every ligation end counted exactly once. The only *additive* view, and so the one the count matrices use. The previous pipeline called this `--greedy` |
 
 </div>

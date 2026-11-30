@@ -54,7 +54,7 @@ and from the workbook.
 Colour by `RZ` in IGV to see the two enzymes in separate colours.
 
 `oD` is the chemistry checking the software's work: a correctly placed,
-correctly clipped MAbID read starts **at** a cut site, because that is how the
+correctly clipped ChromaPlex read starts **at** a cut site, because that is how the
 fragment was made. A read whose `oD` falls outside
 `[-motif_upstream, +motif_downstream]` gets `RR=no_motif_nearby`.
 

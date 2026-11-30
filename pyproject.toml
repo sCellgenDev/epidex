@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "epidex"
 version = "0.3.0"  # keep in step with manifest.version in nextflow.config
-description = "Python package of the epidex pipeline for ChromaPlex single-cell and bulk MAbID sequencing data"
+description = "Python package of the epidex pipeline for ChromaPlex single-cell and bulk sequencing data"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Patrick van Nierop y Sanchez" }]
-keywords = ["MAbID", "single-cell", "chromatin", "epigenomics", "nextflow"]
+keywords = ["ChromaPlex", "single-cell", "chromatin", "epigenomics", "nextflow"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",

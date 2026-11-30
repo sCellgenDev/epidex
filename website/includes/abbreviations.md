@@ -1,12 +1,11 @@
-*[MAbID]: Multiplexing Antibodies by barcode IDentification — antibody-DNA conjugates deposit a barcode at the genomic location of their epitope
-*[ChromaPlex]: The single-cell kit: the MAbID chemistry with three rounds of combinatorial cell barcoding. Bulk workbooks share the name, with the bulkMAbID kits
+*[ChromaPlex]: The antibody-barcoding chemistry, and its single-cell kit: antibody-DNA conjugates ligate a DPM barcode next to their epitope, and three rounds of combinatorial barcoding name the cell. Bulk workbooks share the name, with the bulkMAbID kits
 *[ChromaFlex]: The bulk workbook layout for secondary antibodies: one column per sample, in which a DPM may report a different target
 *[ChromaPlex-Tx]: ChromaPlex with the transcriptome (cDNA) library added
 *[DPM]: DNA Phosphate Modified adapter — the antibody-specific barcode ligated to blunt-end genomic fragments
 *[RPM]: RNA Phosphate Modified adapter — the DPM's transcriptome counterpart
 *[DPMs]: DNA Phosphate Modified adapters — the antibody-specific barcodes ligated to blunt-end genomic fragments
-*[gDNA]: Genomic DNA — the chromatin modality of a MAbID library
-*[cDNA]: Complementary DNA — the transcriptome modality of a MAbID library
+*[gDNA]: Genomic DNA — the chromatin modality of a ChromaPlex library
+*[cDNA]: Complementary DNA — the transcriptome modality of a ChromaPlex library
 *[TSO]: Template Switch Oligo — primes the template switch that starts cDNA second-strand synthesis
 *[UMI]: Unique Molecular Identifier — a random sequence that distinguishes two copies of the same molecule from two molecules
 *[UMIs]: Unique Molecular Identifiers — random sequences that distinguish two copies of the same molecule from two molecules

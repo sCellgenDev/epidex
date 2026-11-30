@@ -288,8 +288,7 @@ samtools view -e '[mQ] >= 50' ...  # keep only the confident rescues
     The second pass costs an extra alignment of the trans fraction instead:
     ~1.4% of reads on hg38, ~17% on a fragmented assembly like AmexG.
 
-The full argument, including the `oD` calibration that chose
-`rescue_min_margin = 50`, is on [The cis rescue](../dev/rescue.md).
+See [The cis rescue](../dev/rescue.md) for the full argument, including the `oD` calibration that chose `rescue_min_margin = 50`.
 
 ---
 

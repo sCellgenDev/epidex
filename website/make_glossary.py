@@ -21,8 +21,8 @@ TARGET = HERE / "docs" / "glossary.md"
 
 #  Order here is the order of sections on the page.
 GROUPS: list[tuple[str, str, list[str]]] = [
-    ("The assay", "What MAbID is and what the chemistry produces.", [
-        "MAbID", "ChromaPlex", "ChromaPlex-Tx", "ChromaFlex", "DPM", "DPMs", "RPM", "gDNA", "cDNA", "epitope",
+    ("The assay", "What ChromaPlex is and what the chemistry produces.", [
+        "ChromaPlex", "ChromaPlex-Tx", "ChromaFlex", "DPM", "DPMs", "RPM", "gDNA", "cDNA", "epitope",
         "AluI", "HpyCH4V", "religation", "PCR",
     ]),
     ("Barcodes and cells", "How a read is traced back to a cell, a sample and an antibody.", [
@@ -71,7 +71,7 @@ FOOTER = """
 
 ### `oD` -- the offset distance
 
-A MAbID read does not start at an arbitrary genomic position: the fragment was
+A ChromaPlex read does not start at an arbitrary genomic position: the fragment was
 cut by AluI or HpyCH4V, so R1 begins **at a restriction site**. `oD` is the
 signed distance, in bp, between where the read's 5' end actually is and the cut
 site the tagger assigned to it.
@@ -97,7 +97,7 @@ report the same antibody.
 | | |
 |---|---|
 | **homotone** | Both ligations name the same epitope. `ep` reads `H3K27ac_H3K27ac` |
-| **heterotone** | They disagree. `ep` reads `H3K9me3_H3K27me3`. These are the co-occurrence events -- the thing multiplexed MAbID exists to measure |
+| **heterotone** | They disagree. `ep` reads `H3K9me3_H3K27me3`. These are the co-occurrence events -- the thing multiplexed ChromaPlex exists to measure |
 | **all** | Every ligation end counted exactly once. The only *additive* view, and so the one the count matrices use. The previous pipeline called this `--greedy` |
 
 </div>

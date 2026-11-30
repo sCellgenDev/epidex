@@ -2,7 +2,7 @@
 # or the paper) before the first release. Validate with `cffconvert --validate`.
 cff-version: 1.2.0
 message: "If you use epidex, please cite it as below."
-title: "epidex: processing pipeline for ChromaPlex single-cell and bulk MAbID sequencing data"
+title: "epidex: processing pipeline for ChromaPlex single-cell and bulk sequencing data"
 type: software
 version: 0.3.0
 authors:
@@ -13,7 +13,7 @@ authors:
 repository-code: "https://github.com/scellgendev/epidex"
 url: "https://scellgendev.github.io/epidex"
 keywords:
-  - MAbID
+  - ChromaPlex
   - single-cell
   - chromatin
   - epigenomics

@@ -306,7 +306,7 @@ positions as a sorted `int32` array per contig. This is the one thing per-chunk
 tagging cannot derive for itself: a chunk's reads are spread across the whole
 genome, so each task needs *every* motif position rather than a contig's worth.
 
-GRCh38 with the two MAbID 4-mers is **27,954,573 sites, 107 MB, loading in
+GRCh38 with the two restriction-site 4-mers is **27,954,573 sites, 107 MB, loading in
 0.02 s**. Scanning the FASTA instead is 1m 5s — affordable once per reference,
 not 68 times.
 
@@ -618,6 +618,5 @@ reach `outs/`.
 </div>
 
 Bins with no simulated reads at all — an assembly gap — are `NaN`, deliberately
-distinct from `0.0`, and absent from the track rather than zero. See
-[Mappability](../dev/mappability.md) for why it is a mask rather than a
-rescaling, and what it replaced.
+distinct from `0.0`, and absent from the track rather than zero.
+See [Mappability](../dev/mappability.md) for why it is a mask rather than a rescaling, and what it replaced.

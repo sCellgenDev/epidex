@@ -200,8 +200,8 @@ ggalluvial, ggseqlogo and profileplyr are all gone:
 
 ## What the pipeline does not publish yet
 
-[Open items](dev/open.md) lists what the reports still work around,
-for whoever works on the pipeline next. In short: unresolved reference paths
+What the reports still work around ([Open items](dev/open.md) has the full
+list): unresolved reference paths
 in `params.json`, a saturation key that ignores the read mode, and fragment
 lengths and cis/trans pairs per sample.
 

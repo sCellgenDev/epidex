@@ -4,8 +4,6 @@ Every process in the pipeline, grouped by the stage it belongs to. For each
 one: what it does, its inputs and outputs, and the settings in
 `nextflow.config` that change its behaviour.
 
-**Why it is shaped that way** lives in the [Developers](../dev/index.md) tab.
-This tab is the interface; that one is the argument.
 
 ---
 

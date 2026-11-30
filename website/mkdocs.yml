@@ -1,12 +1,13 @@
 #  ---------------------------------------------------------------------------
 #  epidex documentation site.
 #
-#  Built with MkDocs + Material. Three top-level tabs, set by the three
-#  top-level entries in `nav` below plus the `navigation.tabs` feature.
+#  Built with MkDocs + Material. Top-level tabs, set by the top-level entries
+#  in `nav` below plus the `navigation.tabs` feature: Documentation and
+#  Modules, and locally a third, Developers (see hooks.py).
 #
 #  Build:   ./build.sh          (writes ./site, open site/index.html)
 #  Deploy:  .github/workflows/docs.yml builds and publishes it on every push to main
-#  Preview: ./serve.sh          (http://127.0.0.1:8000, live reload)
+#  Preview: ./serve.sh          (http://127.0.0.1:8000/epidex/, live reload)
 #
 #  `use_directory_urls: false` is deliberate: it makes every internal link and
 #  asset resolve over file://, so the built site can be opened by
@@ -16,7 +17,7 @@
 #  ---------------------------------------------------------------------------
 
 site_name: epidex
-site_description: ChromaPlex single-cell and bulk MAbID processing pipeline
+site_description: ChromaPlex single-cell and bulk processing pipeline
 site_author: The epidex authors
 copyright: epidex is released under the MIT licence
 site_url: https://scellgendev.github.io/epidex/
@@ -122,6 +123,11 @@ validation:
 plugins:
   - search
 
+#  Adds the local-only Developers tab, and unlinks links into it when it is
+#  absent (the published build) or EPIDEX_DOCS_PUBLIC=1 is set.
+hooks:
+  - hooks.py
+
 extra:
   generator: false
   social: []
@@ -163,24 +169,5 @@ nav:
       - SAM tag reference: modules/tags.md
       - Parameter reference: modules/parameters.md
 
-  #  ---- Tab 3: Developers ---------------------------------------------------
-  - Developers:
-      - Index: dev/index.md
-      - Architecture and conventions: dev/architecture.md
-      - Nextflow 26 and the config: dev/nextflow.md
-      - Resource sizing: dev/sizing.md
-      - Disk and intermediate cleanup: dev/disk.md
-      - Reference indexing: dev/indexing.md
-      - Chemistry and the cut site: dev/chemistry.md
-      - Demultiplexing and barcodes: dev/demux.md
-      - Counting and the two ligations: dev/counting.md
-      - The cis rescue: dev/rescue.md
-      - Performance measurements: dev/performance.md
-      - Design notes and measurements: dev/notes.md
-      - The QC report internals: dev/qc-internals.md
-      - Parallelism over the merged BAM: dev/parallelism.md
-      - Mappability: dev/mappability.md
-      - Container: dev/container.md
-      - SLURM: dev/slurm.md
-      - Traps and gotchas: dev/traps.md
-      - Open items: dev/open.md
+  #  The Developers tab is local only: hooks.py appends it from
+  #  docs/dev/.nav.yml when docs/dev/ exists (it is git-ignored).

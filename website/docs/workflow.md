@@ -2,8 +2,8 @@
 
 ## The technology
 
-**MAbID** (Multiplexing Antibodies by barcode IDentification) profiles histone
-modifications and chromatin-binding proteins. Each antibody carries its own
+**ChromaPlex** profiles histone modifications and chromatin-binding proteins.
+Each antibody carries its own
 DNA barcode, a **DPM**. Chromatin is cut with two restriction enzymes, AluI
 (`AG^CT`) and HpyCH4V (`TG^CA`), and the DPMs are ligated to the cut ends
 next to the epitope their antibody bound. The barcode names the antibody, so

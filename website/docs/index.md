@@ -1,14 +1,15 @@
 # epidex
 
-**epidex** processes MAbID sequencing libraries: antibody-barcoded chromatin
+**epidex** processes ChromaPlex sequencing libraries: antibody-barcoded chromatin
 (gDNA) and, optionally, the matched transcriptome (cDNA), from single cells
 (ChromaPlex, ChromaPlex-Tx) or in bulk.
 
-In a MAbID experiment every antibody carries its own DNA barcode, a DPM, which
+In a ChromaPlex experiment every antibody carries its own DNA barcode, a DPM, which
 is ligated into the chromatin next to the epitope the antibody bound. Many
 antibodies are incubated together and separated afterwards by their barcode,
 so one library reports many histone marks and chromatin proteins at once. In
-ChromaPlex, three rounds of combinatorial barcoding also name the cell.
+single-cell libraries, three rounds of combinatorial barcoding also name the
+cell.
 
 epidex reads those barcodes off every read pair, maps the pair to its sample's
 genome, finds the restriction site it was cut at and counts each ligation. It
@@ -57,8 +58,7 @@ more detail, with the output tree.
 
 ## Key design points
 
-These are the decisions that most change what the output means. Each is argued
-out with its measurement in the [Developers](dev/index.md) tab.
+These are the decisions that most change what the output means.
 
 <div class="io-table" markdown>
 
@@ -91,7 +91,6 @@ out with its measurement in the [Developers](dev/index.md) tab.
 | [The QC report](report.md) | The report per reference, its settings and figures |
 | [Troubleshooting](troubleshooting.md) | Container, workbook and resource problems |
 | [Modules](modules/index.md) | Every process: its inputs, outputs, parameters and what it does |
-| [Developers](dev/index.md) | Why each module is shaped the way it is, with the measurements |
 
 </div>
 

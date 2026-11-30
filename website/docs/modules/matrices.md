@@ -75,7 +75,7 @@ antibody:
 | Mode | |
 |---|---|
 | `homotone` | Both ligations name the same epitope. The cleanest signal |
-| `heterotone` | They disagree; each epitope gets a copy. **These are the co-occurrence events** — the thing multiplexed MAbID exists to measure |
+| `heterotone` | They disagree; each epitope gets a copy. **These are the co-occurrence events** — the thing multiplexed ChromaPlex exists to measure |
 | `all` | Every ligation end exactly once: a homotone fragment contributes two records, a heterotone one contributes one to each. The only **additive** view. This is what the previous pipeline called `--greedy` |
 
 </div>

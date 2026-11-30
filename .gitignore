@@ -57,7 +57,11 @@ notebooks/reports/
 notebooks/examples/
 
 # Developer and personal notes, benchmarks, archived drafts
-dev/
+/dev/
+
+# The website's Developers tab: local only, shown by website/serve.sh and
+# build.sh when present (website/hooks.py), never published
+website/docs/dev/
 
 # The built documentation site (GitHub Actions builds and publishes it)
 website/site/

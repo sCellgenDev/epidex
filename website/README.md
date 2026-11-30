@@ -10,9 +10,25 @@ Everything in this directory is source. The rendered site is `site/`, which is
 self-contained: open `site/index.html` directly, no web server needed.
 
 ```bash
-./build.sh      # -> site/index.html
-./serve.sh      # http://127.0.0.1:8000, live reload
+./build.sh                       # -> site/index.html
+./serve.sh                       # http://127.0.0.1:8000/epidex/, live reload
+EPIDEX_DOCS_PUBLIC=1 ./serve.sh  # exactly what GitHub Pages publishes
 ```
+
+**Previewing before you push.** `serve.sh` serves the site from your working
+copy and reloads the browser on every save; nothing is committed or
+published. On a remote machine through VS Code Remote-SSH, VS Code forwards
+port 8000: open the *Ports* panel and click the forwarded address, then add
+`/epidex/` to it. The first time, `pip install -r requirements.txt` (or set
+`EPIDEX_DOCS_ENV` to an environment that has mkdocs-material).
+
+**The Developers tab is local only.** `docs/dev/` is git-ignored. When it is
+present, `hooks.py` adds it as a third tab, with the navigation in
+`docs/dev/.nav.yml`. The published site is built from a clean checkout, so it
+has no Developers tab, and `hooks.py` turns every link into `dev/` on the other
+pages into plain text (or drops a "see ..." clause that only points there), so
+the strict build does not fail. `EPIDEX_DOCS_PUBLIC=1` previews that version
+locally.
 
 The parameter reference (`docs/modules/parameters.md`) is generated at build
 time from the pipeline's `assets/parameters.md` by `make_parameters.py`, so
@@ -46,7 +62,7 @@ HTML or CSS for:
 
 | Requirement | How it is met |
 |---|---|
-| Three tabs | `navigation.tabs` + the three top-level `nav` entries |
+| Tabs | `navigation.tabs` + the top-level `nav` entries (plus the local Developers tab from `hooks.py`) |
 | Hover text on abbreviations | The `abbr` extension + `content.tooltips`. One definition file, appended to every page |
 | Light/dark switch, **dark default** | `theme.palette` with `slate` listed first |
 | macOS/Linux/SLURM in one block, different tabs | `pymdownx.tabbed` |
@@ -63,7 +79,8 @@ machinery, no kernel, no execution step.
 
 ```text
 website/
-├── mkdocs.yml               site config; the nav defines the three tabs
+├── mkdocs.yml               site config; the nav defines the tabs
+├── hooks.py                 local-only Developers tab; unlinks it when absent
 ├── requirements.txt         pinned site tools (pip install -r requirements.txt)
 ├── build.sh                 build into ./site
 ├── serve.sh                 live preview (and the only way search works)
@@ -82,7 +99,7 @@ website/
 │   ├── glossary.md          generated -- do not edit
 │   ├── modules/             Tab 2: Modules (one page per pipeline stage;
 │   │                        parameters.md is generated -- do not edit)
-│   ├── dev/                 Tab 3: Developers
+│   ├── dev/                 Developers tab: local only, git-ignored (.nav.yml)
 │   ├── assets/images/       figure placeholders
 │   └── stylesheets/extra.css
 ├── redirects/               pages that forward the old sCellgen addresses
@@ -102,7 +119,7 @@ one.
 | Any page's prose | The `.md` file under `docs/` |
 | An abbreviation, or its hover text | `includes/abbreviations.md`. The glossary page regenerates from it |
 | Which section the glossary puts a term in | The `GROUPS` map in `make_glossary.py`. Ungrouped terms land in "Other" and the build says so |
-| The nav, the three tabs, theme options | `mkdocs.yml` |
+| The nav, the tabs, theme options | `mkdocs.yml`; the Developers tab's nav in `docs/dev/.nav.yml` |
 | Table alignment, diagram sizing, tooltip styling | `docs/stylesheets/extra.css` |
 
 ### Two-column I/O tables
@@ -169,7 +186,7 @@ The 16 placeholders and where they are used:
 | `workbook-summary`, `-well2sample`, `-well2target`, `-well2genome`, `-dpmtag` | Documentation → The configuration workbook |
 | `nextflow-run` | Documentation → Installation |
 | `igv-cutsites`, `igv-barcodes`, `igv-tracks`, `matrix-shapes`, `saturation-curve`, `mappability` | Documentation → Outputs |
-| `od-histogram`, `fragment-lengths` | Developers → Chemistry and the cut site |
+| `od-histogram`, `fragment-lengths` | Developers → Chemistry and the cut site (local only) |
 
 ---
 
