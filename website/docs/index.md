@@ -56,23 +56,6 @@ more detail, with the output tree.
 | **Platforms** | Linux and Slurm clusters. macOS through a Linux virtual machine, or Docker with an image you build yourself (see [Installation](installation.md#platforms)). Windows is not supported |
 | **Network** | Only to build the image. Runs are offline, apart from the optional completion e-mail |
 
-## Key design points
-
-These are the decisions that most change what the output means.
-
-<div class="io-table" markdown>
-
-| | |
-|---|---|
-| **The 5' DPM is never trimmed.** | It is left on the read for the aligner to soft-clip, and the tagger subtracts its known length to recover the restriction cut site. Hard-trimming it is what made `oD` distances too large in the previous pipeline and rejected good reads as `RR=no_motif_nearby`. Now 98.2% of countable fragments sit at `oD = 0`. |
-| **Every read pair contributes two ligation events.** | A fragment carries two DPMs, and both are counted — in every read mode. `gdna_read_mode` decides what gets *mapped*, never what gets *counted*. Verified at exactly 2.000 ligations per fragment in every run. |
-| **The proper-pair flag is never a filter.** | Religated pairs mapping to distant loci are real signal, not artefacts, so they are tagged with mate contig and cis/trans topology and kept. |
-| **Reads are split by genome before alignment.** | A multi-species plate maps each well's reads against the reference that well belongs to, rather than mapping everything against one and filtering afterwards. |
-| **One container, no network.** | Every tool, the report included, runs from a single image, and nothing is fetched at run time once it exists. |
-| **Nothing is sized for one genome.** | Chunk size, index memory, aligner batch size, STAR's index parameters and coverage memory are all derived from the reference and the data, so a laptop test and a 28 Gbp axolotl assembly use the same estimators. |
-
-</div>
-
 ## Where to look
 
 <div class="io-table" markdown>
