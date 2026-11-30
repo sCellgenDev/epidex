@@ -1,0 +1,14 @@
+# The host environment for running epidex: Nextflow, its Java, and the Python
+# that `epidex run` uses to read the workbook. Everything the tasks run comes
+# from the pipeline image, so nothing else is needed here.
+#   micromamba create -f environment.yml      (or: conda env create -f environment.yml)
+#   micromamba activate epidex
+name: epidex
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - nextflow=26.04
+  - openjdk=17
+  - python=3.13
+  - openpyxl>=3.1

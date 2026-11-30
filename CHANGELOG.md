@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to epidex are listed here. Versions follow
+[Semantic Versioning](https://semver.org/); the pipeline version is
+`manifest.version` in `nextflow.config`, and the image is named after it
+(`epidex-<version>.sif`).
+
+## [0.3.0] - unreleased
+
+First public release.
+
+### Pipeline
+
+- Processes ChromaPlex (single-cell chromatin), ChromaPlex-Tx
+  (chromatin and transcriptome from the same cells) and bulkMAbID libraries.
+  The input is FASTQ pairs plus one `.xlsx` configuration workbook per
+  experiment.
+- `epidex run WORKBOOK --input DIR --outdir DIR` checks the workbook and the
+  FASTQs it names, then starts Nextflow. `epidex workbook` adds the Site,
+  Pipeline settings and Report sheets. `epidex report` renders the QC report
+  again.
+- Demultiplexing is configurable: the barcode layout and the tag libraries are
+  data files, not code, so kits with other adapters, spacers or numbers of
+  barcoding rounds need no code changes. Cell barcodes are numeric: round
+  digit, then tag index (`196294339`).
+- Reads can be split by reference genome per well, for plates that mix
+  organisms, barnyard wells and xenografts.
+- gDNA is aligned paired-end with minimap2 against a prebuilt `.mmi` index.
+  R1-only and R2-only modes cover a mate that failed sequencing. cDNA is
+  aligned with STAR.
+- The 5' DPM is never hard-trimmed. Restriction cut sites are recovered from
+  the soft clip, so the cut-site distance test reflects the real digest.
+- Pairs that religated across loci are kept and tagged with their mate contig
+  and cis/trans topology. A cis rescue re-places pairs whose trans placement
+  was a coin flip.
+- Duplicates are marked across the whole library. The tagged BAM records the
+  fragment length, and fragment-length and library-depth (saturation)
+  statistics are written alongside it.
+- Outputs per sample, epitope and ligation mode: split BAMs, fragment files and
+  stores, bigWig tracks (RPGC by default, with an optional blacklist and
+  standard chromosomes only), tile matrices as h5ad/h5mu, and loom files.
+- BAMs are indexed with CSI by default, so very large genomes work (BAI is
+  optional). Each index is written after its BAM, so its timestamp is never
+  older.
+- Intermediate files can be removed as soon as no later step needs them
+  (`keep_intermediates = false`).
+- Optional e-mail on completion and on failure.
+
+### Report
+
+- A QC report per reference genome is rendered at the end of the run: read
+  fates, chemistry (digest and ligation), cell calling, duplets and
+  co-travelling barcodes, saturation, tracks, tornado plots, FRiP and
+  correlation with reference profiles. Section and figure caches make a
+  re-render fast.
+
+### Packaging
+
+- One container image holds every tool the pipeline and the report run. It is
+  built from `containers/epidex.def` with `containers/build_image.sh`. Once it
+  is built, no network access is needed.
+- Runs locally (Linux, macOS) and on SLURM. Nextflow 26.04 or later is
+  required.

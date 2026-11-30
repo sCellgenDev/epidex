@@ -1,0 +1,5 @@
+# The documentation site's build tools, pinned to the versions it is built and
+# checked with. Install with: pip install -r website/requirements.txt
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+pymdown-extensions==12.0.1

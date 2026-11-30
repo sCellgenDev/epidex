@@ -1,0 +1,1441 @@
+---
+title: "`r params$title %||% 'epidex report'`"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: lumen
+    self_contained: true
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    fig_caption: false
+    code_folding: hide
+    df_print: paged
+    # No report here contains mathematics, and MathJax is a network dependency
+    # that would stop a self-contained file rendering offline. Turning the math
+    # extensions off with it stops pandoc reading `$` in printed R code as the
+    # start of a formula.
+    mathjax: null
+    md_extensions: "-tex_math_dollars-tex_math_single_backslash"
+params:
+  settings: ""
+  run_dir: !r NULL
+  genome: !r NULL
+  experiment: !r NULL
+  title: !r NULL
+  code_dir: "R"
+  cells_out: !r NULL
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE, message = FALSE, warning = FALSE,
+  dev = "ragg_png", dpi = 300, fig.width = 8, fig.height = 5,
+  fig.align = "center", timing = TRUE
+)
+# Clock time, seconds and memory per chunk in the render log ("[timing] ..."),
+# to show where a slow or large report spends its time: the report process's
+# resident memory after the chunk and its peak so far (Linux; forked workers
+# not included). Reading /proc costs nothing; a gc() per chunk would cost
+# minutes over a large report.
+local({
+  # Start times by chunk label: a figure emitted from inside a chunk is a
+  # chunk of its own, and one shared start time would restart the outer clock.
+  started <- new.env()
+  memory <- function() {
+    status <- tryCatch(readLines("/proc/self/status", warn = FALSE), error = function(e) character())
+    gb <- function(key) {
+      line <- grep(paste0("^", key, ":"), status, value = TRUE)
+      if (length(line)) as.numeric(gsub("\\D", "", line)) / 1024^2 else NA_real_
+    }
+    if (!length(status)) "" else sprintf(", memory %.2f GB, peak %.2f GB", gb("VmRSS"), gb("VmHWM"))
+  }
+  knitr::knit_hooks$set(timing = function(before, options) {
+    if (before) {
+      assign(options$label, proc.time()[["elapsed"]], envir = started)
+    } else {
+      message(sprintf("[timing] %s %s: %.1f s%s", format(Sys.time(), "%H:%M:%S"), options$label,
+                      proc.time()[["elapsed"]] - get0(options$label, envir = started, inherits = FALSE,
+                                                      ifnotfound = NA_real_), memory()))
+    }
+  })
+})
+options(stringsAsFactors = FALSE)
+`%||%` <- function(x, y) if (is.null(x)) y else x
+# A chunk that ends a tabset prints `##` after its last figure, and knitr
+# echoes that trailing line as a code block of its own -- which lands inside
+# the last tab. The line has to run; it does not have to be shown. Blocks
+# made only of such closers (and the braces around them) are dropped.
+local({
+  default <- knitr::knit_hooks$get("source")
+  closer <- 'cat("\\n\\n##\\n\\n")'
+  knitr::knit_hooks$set(source = function(x, options) {
+    code <- trimws(unlist(strsplit(x, "\n", fixed = TRUE)))
+    code <- code[nzchar(code) & !startsWith(code, "#")]
+    only_closers <- length(code) &&
+      any(grepl(closer, code, fixed = TRUE)) &&
+      all(grepl(closer, code, fixed = TRUE) | grepl("^[{}()]+$", code))
+    if (only_closers) "" else default(x, options)
+  })
+})
+```
+
+```{r libraries}
+suppressPackageStartupMessages({
+  library(ggplot2)
+  library(patchwork)
+  library(data.table)
+  library(ComplexHeatmap)
+  library(circlize)
+  library(rtracklayer)
+  library(GenomicRanges)
+  library(Rsamtools)
+  library(Biostrings)
+  library(yaml)
+  library(scales)
+  library(ggrepel)
+  library(ggrastr)
+})
+
+for (f in sort(list.files(params$code_dir, pattern = "\\.R$", full.names = TRUE))) {
+  source(f)
+}
+set_report_code(list.files(params$code_dir, pattern = "\\.R$", full.names = TRUE))
+```
+
+```{r figure-css, echo=FALSE, results='asis'}
+figure_css()
+```
+
+```{r configure}
+settings <- mabid_settings(
+  params[c("run_dir", "genome", "experiment")],
+  settings_file = params$settings
+)
+use_theme(settings$theme_preset)
+use_figure_output(settings)   # R/02-figures.R: SVG with real text, per-figure raster data
+
+run <- mabid_run(settings$run_dir)
+genome <- settings$genome %||% run$genomes[1]
+experiment <- settings$experiment %||% run$experiments[1]
+stopifnot(genome %in% run$genomes, experiment %in% run$experiments)
+# Correlations on the run's own bins (the pipeline's bin_size, which the
+# bigWigs, looms and h5ad files share), unless the settings file sets one.
+if (is.null(settings$correlation_bin_size)) {
+  settings$correlation_bin_size <- (run_bin_size(run) %||% c(default = 1e4))[["default"]]
+}
+# The experiment field of the `CB` barcodes: per sample in a combined run.
+cb_experiment <- run$cb_experiment %||% experiment
+# One library per FASTQ pair: a single-cell experiment has one, a bulk
+# experiment one per sample. Library-level sections get a tab per library.
+libraries <- experiment_libraries(run, experiment)
+# Only the libraries with reads on this reference. A bulk sample maps to one
+# genome, so its library belongs in that genome's report alone; a single-cell
+# library routed to several genomes has a BAM on each and stays in every one.
+libraries <- libraries[libraries$library %in%
+                         run$bams$library[run$bams$genome == genome], , drop = FALSE]
+multi_library <- nrow(libraries) > 1
+# A tab nested under a library tab sits one heading level deeper.
+modality_level <- if (multi_library) 4 else 3
+# The GTF and the regions can be written per genome, because hg38 coordinates
+# are meaningless on mm10.
+settings <- resolve_for_genome(settings, genome)
+# Region reads of the tracks and cell matrices are cached under report_cache/.
+use_report_cache(settings)
+
+single_cell <- is_single_cell(run, experiment)
+transcriptome <- has_cdna(run)
+multigenome <- length(run$genomes) > 1
+
+# The run publishes the kit as it actually used it, including the Round 1 tag's
+# well, sample and reference and the DPM-to-antibody map. Prefer that over the
+# tag library shipped with the pipeline: it needs no checkout on disk, and it
+# is right for a workbook that differs from the stock kit.
+adapter_config <- run_adapter_config(run, libraries$library[1], "gDNA")
+tag_library <- adapter_config
+if (is.null(tag_library) || !length(tag_library$wells)) {
+  tag_library_path <- find_tag_library(settings, single_cell, "gDNA")
+  if (!is.null(tag_library_path)) tag_library <- read_tag_library(tag_library_path)
+}
+# Round barcodes are shown by plate well (A1-H12): the run's own Round 1
+# wells, kit v1's row-by-row numbering otherwise (R/10-io.R tag_well()).
+use_tag_wells(if (!is.null(tag_library)) tag_library$wells)
+
+# Reference data applies per genome and, optionally, per sample: a mouse ESC
+# reference belongs to the mESC sample only, a genome feature set to every one.
+report_samples <- setdiff(unique(parse_output_name(run_files(run, "bigwig", genome = genome))$sample), NA)
+if (length(settings$sample_filter)) report_samples <- intersect(report_samples, settings$sample_filter)
+cell_types <- sample_cell_types(report_samples, settings$cell_types)
+presets <- presets_for_samples(read_reference_presets(settings$reference_presets, genome),
+                               report_samples, cell_types)
+# Ligation views present in this run, in a fixed order: one tab each.
+ligation_views <- intersect(c("all", "homotone", "heterotone"),
+                            parse_output_name(run_files(run, "bigwig", genome = genome))$ligation)
+if (length(settings$ligation_views))
+  ligation_views <- intersect(ligation_views, settings$ligation_views)
+# BED region sets drawn as feature rows under the coverage tracks.
+track_features <- read_feature_beds(preset_features(presets))
+# The settings file wins; otherwise take the FASTQ paths the pipeline itself
+# recorded, which it publishes as an `inputs` table in params.json (and as
+# pipeline_info/input_files.tsv) with the modality and mate of each file.
+fastq_inputs <- settings_fastq_pairs(settings$fastq_r1, settings$fastq_r2, experiment)
+fastq_source <- "the settings file"
+if (is.null(fastq_inputs)) {
+  fastq_inputs <- run_input_fastqs(run, experiment)
+  fastq_source <- "the run's recorded inputs"
+}
+# The read-structure panel draws both mates against each other, so a row
+# whose second mate is missing cannot be drawn.
+if (!is.null(fastq_inputs)) {
+  fastq_inputs <- fastq_inputs[!is.na(fastq_inputs$R2) &
+                                 file.exists(fastq_inputs$R2), , drop = FALSE]
+  # A bulk library is named after its samplesheet sample, so the FASTQs of
+  # samples on another reference can be dropped by name. Single-cell inputs
+  # carry a samplesheet label that need not match anything, so they are kept
+  # unless the filter selects something.
+  here <- stats::na.omit(libraries$sample)
+  if (length(here) && any(fastq_inputs$sample %in% here)) {
+    fastq_inputs <- fastq_inputs[fastq_inputs$sample %in% here, , drop = FALSE]
+  }
+}
+
+bam_path <- run_files(run, "bam", experiment = experiment, genome = genome,
+                      modality = "gDNA")[1]
+chrom_sizes <- chrom_sizes_from_bam(bam_path)
+std_chroms <- standard_chromosomes(chrom_sizes)
+
+# No GTF in the settings: the one beside the run's reference, if there is one.
+# `gtf: none` turns the gene panel off even when the reference has one.
+if (identical(tolower(settings$gtf %||% ""), "none")) {
+  settings$gtf <- ""
+} else if (!nzchar(settings$gtf %||% "")) {
+  settings$gtf <- run_reference_gtf(run, genome)
+}
+gene_models <- if (nzchar(settings$gtf %||% "")) load_gene_models(settings$gtf) else NULL
+genes <- if (is.null(gene_models)) NULL else gene_index(gene_models)
+# Gene names need the annotation; contigs and coordinates do not. Without a
+# GTF the regions that are gene names are left out, and the tracks are drawn
+# without a gene panel.
+settings$track_regions <- usable_regions(settings$track_regions, genes, chrom_sizes,
+                                         settings$region_flank)
+settings$matrix_regions <- usable_regions(settings$matrix_regions, genes, chrom_sizes,
+                                          settings$region_flank)
+skipped_regions <- unique(c(attr(settings$track_regions, "skipped"),
+                            attr(settings$matrix_regions, "skipped")))
+
+# Chunk switches, evaluated once so a missing input disables its section rather
+# than failing the render half way through.
+have_fastq      <- !is.null(fastq_inputs) && nrow(fastq_inputs) > 0
+have_genes      <- !is.null(gene_models)
+have_presets    <- !is.null(presets)
+have_plate      <- single_cell && !is.null(tag_library) && length(tag_library$wells) > 0
+antibody_table  <- experiment_antibodies(run, libraries)
+have_fragments  <- length(run_files(run, "fragments", genome = genome)) > 0
+rescue          <- read_cis_rescue(run, genome)
+have_rescue     <- !is.null(rescue)
+
+# The tagger's chemistry tables. Without them there is no cut-site chapter.
+od_histogram     <- read_chemistry(run, "od_histogram", experiment, genome, "gDNA")
+motif_counts     <- read_chemistry(run, "motif_counts", experiment, genome, "gDNA")
+have_chemistry   <- !is.null(od_histogram) || !is.null(motif_counts)
+```
+
+```{r read-fate-data, include=FALSE}
+fate_params <- run$params$params %||% list()
+fate_flag <- function(name) isTRUE(as.logical(fate_params[[name]] %||% FALSE))
+fate_by_library <- lapply(stats::setNames(libraries$library, libraries$label), function(l)
+  read_fate(run_files(run, "read_fate", experiment = l, genome = genome, modality = "gDNA")))
+fate_paired <- any(vapply(fate_by_library, function(f)
+  !is.null(f) && any(nzchar(f$topology)), logical(1)))
+# Reads whose barcode did not resolve are, since align_incomplete_barcodes,
+# dropped before the aligner, so they are missing from the read-fate table;
+# the demultiplexer still counts them, by which slots resolved, and that puts
+# them back in the same Demultiplex blocks. On a single reference the library's
+# count is this report's; on several, the demultiplexer counts them per genome
+# by the Round 1 tag, and this report takes its own genome's share.
+fate_not_aligned <- lapply(libraries$library, function(l) {
+  files <- run_files(run, "demux", experiment = l, modality = "gDNA")
+  if (!length(files)) return(NULL)
+  demux_not_aligned(read_demux(files),
+                    genome = if (length(run$genomes) > 1) genome else NULL)
+})
+fate_ev_by_library <- Map(fate_events, fate_by_library,
+                          not_aligned = fate_not_aligned,
+                          MoreArgs = list(allow_one_dpm = fate_flag("allow_one_dpm"),
+                                          count_trans = fate_flag("count_trans_pairs")))
+have_fate <- any(!vapply(fate_ev_by_library, is.null, logical(1)))
+```
+
+## {.tabset .tabset-pills .tabset-fade .unlisted .unnumbered}
+
+### Overview
+
+```{r overview, echo=FALSE}
+tagstats_by_library <- lapply(stats::setNames(libraries$library, libraries$label), function(l) {
+  f <- run_files(run, "tagstats", experiment = l, genome = genome, modality = "gDNA")
+  if (length(f)) read_tagstats(f[1]) else NULL
+})
+tagstats_by_library <- tagstats_by_library[!vapply(tagstats_by_library, is.null, logical(1))]
+gdna <- tagstats_by_library[[1]]
+library_total <- function(key) sum(vapply(tagstats_by_library, function(t)
+  stat_value(t$totals, key), numeric(1)))
+
+cells_published <- read_cells(run, experiment, assay = "epi", genome = genome)
+cells_summary <- cells_published$summary
+loom_files <- run_files(run, "loom_stats", experiment = experiment, genome = genome)
+loom_summary <- if (length(loom_files)) yaml::read_yaml(loom_files[1])[[1]] else NULL
+
+overview <- c(
+  "run directory"            = settings$run_dir,
+  "experiment"               = experiment,
+  "reference"                = genome,
+  "library type"             = if (single_cell) "ChromaPlex (single cell)" else "bulk MAbID",
+  "transcriptome"            = if (transcriptome) "yes" else "no")
+# Which barcodes the run was demultiplexed with: kit, kit version and the tag
+# library file, as the pipeline recorded them (pipeline_info/kit.yml, or the
+# tagged BAM's header).
+kit_rows <- kit_overview(run, genome, settings)
+overview[names(kit_rows)] <- kit_rows
+# The same numbers as the "Where the ligation events went - All" figure, so the
+# overview and the figure agree: fragments on this reference, their ligation
+# events (two per fragment), and the ligation events the last stage keeps.
+fate_totals <- Reduce(`+`, Filter(Negate(is.null), lapply(fate_ev_by_library, fate_summary)))
+if (!is.null(fate_totals)) {
+  overview["fragments"] <- label_exact()(fate_totals[["fragments"]])
+  overview["ligation events"] <- paste0(label_exact()(fate_totals[["ligations"]]),
+                                        " (two per fragment)")
+  overview["ligation events kept"] <- paste0(
+    label_exact()(fate_totals[["kept"]]), " (",
+    scales::percent(fate_totals[["kept"]] / fate_totals[["ligations"]], accuracy = 0.1), ")",
+    if (fate_totals[["kept_by_setting"]] > 0) paste0(
+      ", plus ", label_exact()(fate_totals[["kept_by_setting"]]), " kept by a setting") else "")
+} else {
+  overview["fragments"] <- label_counts()(library_total("fragments"))
+}
+if (multi_library) {
+  overview["libraries"] <- paste0(nrow(libraries), ": ", paste(libraries$label, collapse = ", "))
+}
+
+if (!is.null(antibody_table)) {
+  targets <- sort(unique(antibody_table$target))
+  overview["antibody panel"] <- paste0(
+    length(unique(antibody_table$DPM)), " DPMs, ", length(targets), " targets: ",
+    paste(targets, collapse = ", "))
+}
+if (!is.null(adapter_config)) {
+  overview["read layout"] <- paste0(
+    "R1 ", adapter_config$layout$READ1 %||% "?",
+    "   R2 ", adapter_config$layout$READ2 %||% "?")
+  samples_here <- if (multi_library) libraries$label else
+    samples_for_genome(run, genome, adapter_config)
+  if (!is.null(samples_here)) {
+    overview["samples on this reference"] <- paste(samples_here, collapse = ", ")
+  }
+}
+if (!single_cell) {
+  # A bulk library has no cells; its "whitelist" is one barcode per sample.
+} else if (cells_published$published) {
+  # The published list is per reference; the summary YAML is one file for the
+  # whole run and so describes whichever reference was written last. Prefer the
+  # list wherever there is one.
+  overview["cells published for this reference"] <- paste0(
+    label_exact()(nrow(cells_published$barcodes)),
+    if (!is.null(cells_summary)) paste0(" (at least ", cells_summary$min_count,
+                                        " counts)") else "")
+} else if (!is.null(cells_summary)) {
+  overview["barcodes passing the cell filter"] <- paste0(
+    label_exact()(cells_summary$barcodes_kept), " of ",
+    label_exact()(cells_summary$barcodes_seen),
+    " (at least ", cells_summary$min_count, " counts)")
+}
+if (!is.null(loom_summary)) {
+  overview["bins per matrix"] <- label_counts()(loom_summary$n_bins)
+}
+overview <- c(overview,
+  "gene models"       = if (have_genes) basename(settings$gtf) else "not configured",
+  "reference presets" = if (have_presets) paste(nrow(presets), "reference sets") else "none",
+  "raw reads"         = if (have_fastq) paste(nrow(fastq_inputs), "FASTQ pairs") else "not available")
+
+knitr::kable(data.frame(field = names(overview), value = unname(overview)),
+             col.names = c("", ""), row.names = FALSE)
+```
+
+The antibody panel below is read from the run's own adapter configuration
+rather than from a shipped kit definition, so it is what this workbook
+declared.
+
+```{r antibody-panel, echo=FALSE}
+# The caption goes in prose above rather than in `caption =`: a kable caption
+# immediately after a headerless table is picked up by pandoc as belonging to
+# that table, and lands on the overview above instead.
+if (!is.null(antibody_table)) {
+  # One column per sample when the libraries differ: in a bulk experiment the
+  # same DPM can carry a different antibody in each sample.
+  tab <- if (multi_library) {
+    wide <- stats::reshape(antibody_table, idvar = "DPM", timevar = "sample",
+                           direction = "wide")
+    names(wide) <- sub("^target\\.", "", names(wide))
+    wide[is.na(wide)] <- ""
+    wide[order(wide$DPM), , drop = FALSE]
+  } else antibody_table[, c("DPM", "target")]
+  knitr::kable(tab, row.names = FALSE)
+}
+```
+
+`r if (multigenome) paste0("This run used ", length(run$genomes), " references (", paste(run$genomes, collapse = ", "), "); reads were split between them before alignment. This report covers **", genome, "** only -- there is one report per reference.")`
+
+### Terms
+
+The units the report counts in, and what each figure means by them.
+
+| Term | Meaning |
+|---|---|
+| fragment | One sequenced molecule: a read pair in paired-end mode, a single read in r1/r2 mode. The unit of the demultiplexer, the saturation curve and the per-barcode statistics. |
+| unique fragment | A fragment that passed every filter and is not a duplicate of one already counted. |
+| ligation event | One antibody barcode (DPM) ligated to one end of a fragment. A fragment carries two, so a library has twice as many ligation events as fragments. The unit of the read-fate figure, the split BAMs, the tracks and the matrices. |
+| homotone / heterotone | A fragment whose two ligation events name the same / two different epitopes. |
+| mate | One of the two reads of a paired-end fragment; only used where the two are looked at apart (mate topology, cis rescue). |
+| alignment record | One line of the tagged BAM: one per mate in paired-end mode, one per fragment otherwise. |
+| count | An entry of a count matrix (loom, h5ad): the ligation events of one cell or sample in one bin. |
+| Round 1, 2, 3 | The three rounds of split-pool barcoding, in ligation order (formerly Odd, Even and Terminal). Round 1 is the plate well. A tag is a number whose first digit is its round (`119` is Round 1 tag 19) and a cell barcode is the three side by side, Round 1 first (`119210323`). Each round is a 96-well plate, so this report names a tag by its well: tag 19 of a round is well B7 (A1 to H12, row by row), and `119210323` is Round 1 B7, Round 2 A10, Round 3 B11. A bulk library has Round 3 tags only, for library complexity. |
+| link | A barcode and one barcode of the next round its reads went to (Round 1 -> Round 2, or Round 2 -> Round 3). |
+| co-travelling link | A link that more barcodes went along than a random split allows: cells that stayed together through a pooling step. Tested on the number of barcodes, not reads (Duplets). |
+| unusually deep cell | A cell far deeper than the others of its sample: a clump that kept one barcode through all three rounds (Duplets). |
+
+### Settings
+
+```{r show-settings, echo=FALSE}
+# Analysis settings only: `threads` is how fast the report was made, not what
+# it shows. The FASTQ rows show the files actually read, whichever way they
+# were found, rather than the (usually empty) settings that point at them.
+shown <- settings[setdiff(names(settings), c("threads", "fastq_r1", "fastq_r2"))]
+flat <- vapply(shown, function(x)
+  if (is.null(x)) "" else paste(as.character(x), collapse = ", "), "")
+fastq_rows <- if (have_fastq) c(
+  fastq_r1 = paste(basename(fastq_inputs$R1), collapse = ", "),
+  fastq_r2 = paste(basename(fastq_inputs$R2), collapse = ", "),
+  `fastq from` = fastq_source) else c(fastq_r1 = "", fastq_r2 = "")
+flat <- c(flat, fastq_rows)
+knitr::kable(data.frame(setting = names(flat), value = unname(flat)), row.names = FALSE)
+```
+
+### Session info
+
+```{r session, echo=FALSE}
+versions <- read_software_versions(run)
+if (!is.null(versions)) {
+  knitr::kable(versions, row.names = FALSE,
+               caption = "Software versions the pipeline recorded for this run.")
+}
+sessionInfo()
+```
+
+##
+
+# Library quality
+
+## Read structure {.tabset}
+
+```{r read-structure, eval=have_fastq, results='asis', fig.width=10, fig.height=5}
+# The per-read picture needs the reads themselves, so this panel is the one
+# part of the report that cannot be built from the pipeline's output. The
+# paths come from the run, so a gDNA and a cDNA library each get their own
+# tab without anything being configured.
+# Several FASTQ pairs: a row of tabs per pair, each holding its structure and
+# composition tabs. One pair: just those two tabs.
+nested <- nrow(fastq_inputs) > 1
+inner <- if (nested) "####" else "###"
+for (i in seq_len(nrow(fastq_inputs))) {
+  row <- fastq_inputs[i, ]
+  label <- if (nzchar(row$modality)) paste0(row$sample, " ", row$modality)
+           else sub("_R1.*$", "", basename(row$R1))
+  if (nested) cat("\n\n### ", label, " {.tabset}\n\n", sep = "")
+  cat("\n\n", inner, " Read structure\n\n", sep = "")
+  reads <- sample_fastq_pair(row$R1, row$R2, n = settings$fastq_sample_size,
+                             skip = settings$fastq_skip)
+  show_fig(plot_vomit(reads, title = label), "read-structure")
+  cat("\n\n", basename(row$R1), " / ", basename(row$R2), "\n\n", sep = "")
+
+  # Its own tab rather than a second figure under the heatmap: it is a
+  # different question about the same reads, and at this size the two do not
+  # fit on one screen. Drawn from the reads, so it covers the whole length --
+  # the pipeline's own scan stops at 30 bases.
+  cat("\n\n", inner, " Composition\n\n", sep = "")
+  show_fig(plot_base_composition(
+    reads, title = paste0(label, " - base composition, whole read")), "base-composition")
+  cat("\n\nPer-position base frequencies over the whole read. The barcode ",
+      "stack shows as fixed positions and the genomic sequence as flat, ",
+      "roughly even composition.\n\n", sep = "")
+}
+```
+
+`r if (!have_fastq) "_The run records no readable FASTQ pair, so the read-structure heatmap is skipped. It is drawn from the paths in pipeline_info/params.json; set fastq_r1 and/or fastq_r2 in the settings file if the reads have since moved._"`
+
+
+##
+
+## Adapter content {.tabset}
+
+The pipeline scans the raw R1 for adapter-like sequence. This is a report only
+-- it never changes what is trimmed.
+
+```{r adapters, results='asis', fig.height=4.5}
+# The polyA scan asks what follows a poly(A) stretch, which only means
+# something for a transcriptome library: a genomic read has no poly(A) tail, so
+# on gDNA the panel reports background and invites the reader to interpret it.
+each_library(libraries, 3, function(lib) {
+  for (modality in intersect(c("gDNA", "cDNA"), run$modalities)) {
+    adapters <- run_files(run, "adapters", experiment = lib, modality = modality)
+    if (!length(adapters)) next
+    scans <- if (modality == "cDNA") c("5' prefix", "after polyA") else "5' prefix"
+    scan <- read_adapter_scan(adapters[1])
+    cfg <- run_adapter_config(run, lib, modality)
+    p <- plot_adapter_scan(scan, what = scans, tags = cfg$tags,
+                           title = paste0("Most frequent sequences in the raw ",
+                                          modality, " reads"))
+    if (is.null(p)) next
+    if (length(run$modalities) > 1) {
+      cat("\n\n", strrep("#", modality_level), " ", modality, "\n\n", sep = "")
+    }
+    show_fig(p, "adapter-scan")
+    known <- plot_known_adapters(
+      scan, title = paste0("Adapters the scan looked for, in the ", modality, " reads"))
+    show_fig(known, "adapter-known")
+  }
+})
+```
+
+```{r demux, results='asis', fig.width=9, fig.height=7}
+# Both libraries are demultiplexed, and a cDNA library fails for its own
+# reasons -- it has no DPM on R1 and a UMI that a gDNA read does not -- so it
+# gets the same three panels rather than being left out.
+modalities <- intersect(c("gDNA", "cDNA"), run$modalities)
+tabbed <- length(modalities) > 1 || multi_library
+cat("\n\n## Demultiplexing", tabset_if(tabbed), "\n\n", sep = "")
+each_library(libraries, 3, function(lib) {
+  for (modality in modalities) {
+    files <- run_files(run, "demux", experiment = lib, modality = modality)
+    if (!length(files)) next
+    demux <- read_demux(files)
+    if (length(modalities) > 1) {
+      cat("\n\n", strrep("#", modality_level), " ", modality, "\n\n", sep = "")
+    }
+    show_fig(
+      plot_demux_overview(demux, title = "Fragments whose barcode could be resolved") /
+        (plot_demux_slots(demux, title = "Which slot resolved") |
+           plot_demux_completeness(demux, title = "How far the incomplete barcodes got")) +
+        patchwork::plot_layout(heights = c(2, 3)), "demux")
+  }
+})
+if (tabbed) cat("\n\n##\n\n")
+```
+
+```{r saturation, results='asis', fig.width=8, fig.height=4.8}
+# Saturation and complexity as two tabs, under a tab per library when there
+# are several. The two plots are built to the same geometry, so the panel
+# holds still when the tab changes.
+cat("\n\n## Library saturation {.tabset}\n\n")
+inner <- strrep("#", if (multi_library) 4 else 3)
+each_library(libraries, 3, suffix = " {.tabset}", function(lib) {
+  depth <- run_files(run, "library_depth", experiment = lib, modality = "gDNA")
+  if (!length(depth)) return(invisible())
+  sat <- plot_library_saturation(read_library_depth(depth[1]),
+                                 read_mode = run_read_mode(run, "gDNA"))
+  cat("\n\n", sat$note, "\n\n", sep = "")
+  cat("\n\n", inner, " Saturation\n\n", sep = ""); show_fig(sat$saturation, "saturation")
+  cat("\n\n", inner, " Complexity\n\n", sep = ""); show_fig(sat$complexity, "complexity")
+})
+cat("\n\n##\n\n")
+```
+
+```{r fragment-lengths-data, include=FALSE}
+fraglen_by_library <- lapply(stats::setNames(libraries$library, libraries$label), function(l) {
+  f <- run_files(run, "fragment_len", experiment = l, genome = genome, modality = "gDNA")
+  if (length(f)) read_fragment_lengths(f[1]) else NULL
+})
+paired_end <- any(vapply(fraglen_by_library, has_fragment_lengths, logical(1)))
+```
+
+```{r fragment-lengths, eval=paired_end, results='asis', fig.width=9, fig.height=4.5}
+# Only a paired-end run has a fragment length at all: one mate gives an
+# alignment start, not an insert. The section does not exist otherwise rather
+# than existing and saying so.
+cat("\n\n## Fragment lengths", tabset_if(multi_library), "\n\n", sep = "")
+digest <- read_digest(run, genome)
+each_library(libraries, 3, function(lib) {
+  fraglen <- fraglen_by_library[[libraries$label[libraries$library == lib]]]
+  if (has_fragment_lengths(fraglen)) {
+    show_fig(plot_fragment_lengths(fraglen, digest = digest,
+                                   title = "Fragment length distribution"))
+  }
+})
+if (multi_library) cat("\n\n##\n\n")
+```
+
+```{r genome-split, eval=multigenome, results='asis', fig.height=4}
+# A single-reference run has nothing to split, so the section does not exist
+# rather than existing and saying so.
+cat("\n\n## Reads per reference", tabset_if(multi_library), "\n\n", sep = "")
+each_library(libraries, 3, function(lib) {
+  gs <- run_files(run, "genome_split", experiment = lib, modality = "gDNA")
+  if (length(gs)) show_fig(plot_genome_split(read_genome_split(gs[1]),
+                                             title = "Fragments routed to each reference"))
+})
+if (multi_library) cat("\n\n##\n\n")
+```
+
+# Read fate
+
+
+```{r read-fate, eval=have_fate, results='asis', fig.width=11, fig.height=7}
+cat("\n\n## Where the ligation events went {.tabset}\n\n")
+cat("Every fragment of this reference followed to the first test it failed, from ",
+    "the pipeline's read-fate table. Each column is one stage, and what it passes ",
+    "on sits at the bottom, so the surviving ligation events line up across the stages ",
+    "and everything above them was lost there.\n\n", sep = "")
+fate_deduplicated <- any(vapply(fate_by_library, function(f)
+  !is.null(f) && any(f$outcome == "duplicate"), logical(1)))
+.caption <- fate_caption(fate_flag("allow_one_dpm"), fate_flag("count_trans_pairs"), fate_paired,
+                         fate_deduplicated,
+                         not_aligned = any(!vapply(fate_not_aligned, is.null, logical(1))))
+each_library(libraries, 3, function(lib) {
+  label <- libraries$label[libraries$library == lib]
+  fate_ev <- fate_ev_by_library[[label]]
+  if (is.null(fate_ev)) { cat("_No read-fate table for this library._\n\n"); return(invisible()) }
+  cat("\n\n", strrep("#", modality_level), " All\n\n", sep = "")
+  show_fig(plot_read_fate(fate_ev, title = paste0(label, " - ligation fate"), caption = .caption),
+           "read-fate-all")
+  cat("\n\n", strrep("#", modality_level), " Per epitope\n\n", sep = "")
+  show_fig(plot_read_fate(fate_ev, by_epitope = TRUE,
+                          title = paste0(label, " - ligation fate per epitope"),
+                          caption = .caption), "read-fate-epitope")
+}, suffix = " {.tabset}")
+cat("\n\n##\n\n")
+```
+
+```{r sankey-fallback, eval=!have_fate, results='asis', fig.width=9, fig.height=6}
+# Without a read-fate table (make_readstats off): the sankey from the tag
+# statistics, which counts records rather than ligations.
+cat("\n\n## Where the reads went {.tabset}\n\n")
+cat("The counts below come from the pipeline's own tagging statistics and sum ",
+    "exactly: for every epitope pair, mapped reads are either counted, duplicates, ",
+    "or failed for one named reason. A stream that ends -- unmapped reads have no QC ",
+    "outcome -- is drawn to where it ends and no further.\n\n", sep = "")
+each_library(libraries[libraries$label %in% names(tagstats_by_library), ], 3, function(lib) {
+  ts <- tagstats_by_library[[libraries$label[libraries$library == lib]]]
+  cat("\n\n", strrep("#", modality_level), " Reads\n\n", sep = "")
+  links <- sankey_read_fate(ts)
+  show_fig(id = "sankey-reads", plot_sankey(sankey_layout(links), palette = sankey_palette(ts$library),
+                    title = paste0(experiment, " - read fate"),
+                    subtitle = "counted in records; each fragment's two mates are two records"))
+  cat("\n\n", strrep("#", modality_level), " Per epitope\n\n", sep = "")
+  epi_links <- sankey_epitope_fate(ts)
+  show_fig(id = "sankey-epitope", plot_sankey(sankey_layout(epi_links),
+                    palette = sankey_palette(ts$library, unique(epi_links$to)),
+                    title = paste0(experiment, " - fate per epitope"),
+                    subtitle = paste0("counted in ligation events: a fragment carries two DPM ",
+                                      "ligation events and contributes one event to each epitope in `ep`")))
+}, suffix = " {.tabset}")
+```
+
+## Per sample {.tabset}
+
+```{r sample-outcomes, results='asis', fig.width=9, fig.height=5}
+se_file <- run_files(run, "split_epitope", experiment = experiment, genome = genome,
+                     modality = "gDNA")
+split_epitope <- if (length(se_file)) read_split_epitopes(se_file) else NULL
+if (!is.null(split_epitope) && nrow(split_epitope$rows)) {
+  cat("\n\n### Counts\n\n")
+  show_fig(plot_sample_outcomes(split_epitope, normalise = FALSE,
+                                title = "Alignment records per sample, by outcome"), "sample-outcomes-counts")
+  cat("\n\n### Fractions\n\n")
+  show_fig(plot_sample_outcomes(split_epitope, normalise = TRUE,
+                                title = "The same, as fractions"), "sample-outcomes-fractions")
+}
+```
+
+##
+
+```{r epitope-pairs, eval=isTRUE(settings$epitope_pairing), results='asis', fig.width=7, fig.height=6}
+# Counted from readstats, which keeps the sample, so a library holding several
+# samples (a single-cell plate) gets a tab for each beside the pooled one. A
+# run without readstats falls back to the per-library tag statistics.
+pairs_by_library <- lapply(stats::setNames(libraries$library, libraries$label), function(l) {
+  f <- run_files(run, "readstats", experiment = l, genome = genome, modality = "gDNA")
+  if (length(f)) return(epitope_pair_counts(read_readstats(f, sample_filter = settings$sample_filter)))
+  ts <- tagstats_by_library[[libraries$label[libraries$library == l]]]
+  if (is.null(ts)) NULL else tagstats_pair_counts(ts)
+})
+pairs_by_library <- pairs_by_library[!vapply(pairs_by_library, function(p)
+  is.null(p) || !nrow(p), logical(1))]
+pair_samples <- lapply(pairs_by_library, function(p) sort(unique(p$sample)))
+sample_tabs <- any(lengths(pair_samples) > 1)
+
+cat("\n\n## Epitope pairing", tabset_if(multi_library || sample_tabs), "\n\n", sep = "")
+if (sample_tabs) {
+  cat("Fractions are of each tab's own counted fragments, on one colour scale ",
+      "across the tabs, so a colour is the same share in every sample.\n\n", sep = "")
+}
+each_library(libraries[libraries$label %in% names(pairs_by_library), ], 3, function(lib) {
+  pairs <- pairs_by_library[[libraries$label[libraries$library == lib]]]
+  samples <- pair_samples[[libraries$label[libraries$library == lib]]]
+  epitopes <- pair_epitopes(pairs)
+  views <- c(list(`All samples` = pairs),
+             if (length(samples) > 1)
+               stats::setNames(lapply(samples, function(s) pairs[pairs$sample == s, ]), samples))
+  # One colour scale for the library's tabs: the largest share any of them has.
+  fill_max <- max(vapply(views, function(v) {
+    v <- v[!v$epitope1 %in% c("None", "RNA") & !v$epitope2 %in% c("None", "RNA"), ]
+    if (!nrow(v)) return(0)
+    max(stats::aggregate(reads ~ epitope1 + epitope2, v, sum)$reads) / sum(v$reads)
+  }, numeric(1)))
+  matrices <- lapply(views, plot_epitope_pair_matrix, epitopes = epitopes, fill_max = fill_max,
+                     title = "Which epitopes ligated together")
+  bars <- lapply(views, plot_epitope_fractions, epitopes = epitopes,
+                 title = "Counted ligation events per epitope")
+  # Each tab's counts have their own y labels; aligning the panels keeps them
+  # still when the reader switches tabs.
+  if (length(views) > 1 && !any(vapply(bars, is.null, logical(1))))
+    bars <- stats::setNames(do.call(patchwork::align_patches, unname(bars)), names(views))
+  for (name in names(views)) {
+    if (length(views) > 1) cat("\n\n", strrep("#", modality_level), " ", name, "\n\n", sep = "")
+    show_fig(matrices[[name]], "epitope-pair-matrix")
+    show_fig(bars[[name]], "epitope-pair-bars")
+  }
+}, suffix = tabset_if(sample_tabs))
+if (multi_library || sample_tabs) cat("\n\n##\n\n")
+```
+
+```{r mate-topology, results='asis', fig.height=3.2}
+# A single-end read mode has no mates to place, so the panel is empty and the
+# heading has nothing under it.
+topology <- lapply(tagstats_by_library, plot_mate_topology,
+                   title = "Where the aligner put each fragment's two mates")
+topology <- topology[!vapply(topology, is.null, logical(1))]
+if (length(topology)) {
+  cat("\n\n## Mate topology", tabset_if(multi_library), "\n\n", sep = "")
+  each_library(libraries[libraries$label %in% names(topology), ], 3, function(lib) {
+    show_fig(topology[[libraries$label[libraries$library == lib]]])
+  })
+  if (multi_library) cat("\n\n##\n\n")
+}
+```
+
+```{r cis-rescue, eval=have_rescue, results='asis', fig.height=4}
+cat("\n\n## cis rescue\n\n")
+cat("A pair is trans when the aligner put its mates on different contigs, ",
+    "which says where they were put rather than where they could be. The ",
+    "rescue re-aligns those pairs keeping the aligner's near-misses and moves ",
+    "the ones that can sit together onto that reading.\n\n", sep = "")
+show_fig(plot_cis_rescue(rescue, title = "Pairs the cis rescue considered and moved"))
+```
+
+```{r cut-sites, eval=have_chemistry, results='asis', fig.width=9, fig.height=4.5}
+cat("\n\n# Cut sites\n\n")
+cat("A correctly placed MAbID read starts **at** an AluI or HpyCH4V site, ",
+    "because that is how the fragment was made. These panels are the direct ",
+    "check that it does.\n\n", sep = "")
+
+# The three numbers the panels below are read against, on one denominator
+# each: not every read reaches the cut-site check, and the ones that do not
+# say nothing about the chemistry.
+if (!is.null(motif_counts)) {
+  mc <- data.table::as.data.table(motif_counts)
+  mc$category <- motif_category(mc$motif, mc$verdict)
+  reads_total   <- sum(as.numeric(mc$reads))
+  reads_checked <- sum(as.numeric(mc$reads[mc$category != MOTIF_UNCHECKED]))
+  reads_sited   <- sum(as.numeric(
+    mc$reads[!mc$category %in% c(MOTIF_UNCHECKED, MOTIF_NO_SITE)]))
+  at_zero <- if (!is.null(od_histogram)) {
+    od <- data.table::as.data.table(od_histogram)
+    sum(as.numeric(od$reads[od$oD == 0])) / sum(as.numeric(od$reads))
+  } else NA_real_
+  cat("Of ", label_exact()(reads_total), " counted records, ",
+      label_exact()(reads_checked), " (", label_pct(accuracy = 0.1)(reads_checked / reads_total),
+      ") reached the cut-site check at all; the rest were rejected before it, ",
+      "for a missing barcode or a low mapping quality, and are not evidence ",
+      "about the digest either way. Of those that were checked, **",
+      label_pct(accuracy = 0.1)(reads_sited / reads_checked),
+      "** found a site inside the `motif_upstream`/`motif_downstream` window",
+      if (is.na(at_zero)) "" else paste0(
+        ", and **", label_pct(accuracy = 0.1)(at_zero),
+        "** of those start exactly on it"),
+      ".\n\n", sep = "")
+}
+
+if (!is.null(od_histogram)) {
+  run_params <- run$params$params %||% list()
+  motif_window <- suppressWarnings(as.numeric(c(run_params$motif_upstream,
+                                                run_params$motif_downstream)))
+  if (length(motif_window) != 2 || anyNA(motif_window)) motif_window <- NULL
+  within_window <- if (exists("reads_checked") && reads_checked > 0)
+    reads_sited / reads_checked else NA_real_
+
+  cat("\n\n## Distance to the assigned site\n\n")
+  show_fig(id = "cut-site-offsets", plot_cut_site_offsets(
+    od_histogram, title = "Distance from each read to its cut site",
+    window = motif_window, within = within_window))
+  samples_here <- length(unique(od_histogram$sample))
+  if (samples_here > 1 && samples_here <= 8) {
+    cat("\n\n## Per sample\n\n")
+    show_fig(id = "cut-site-offsets-sample", plot_cut_site_offsets(od_histogram, by = "sample",
+                                title = "Cut-site distance, per sample",
+                                window = motif_window, within = within_window))
+  }
+}
+
+if (!is.null(motif_counts)) {
+  cat("\n\n## Restriction motifs\n\n")
+  show_fig(id = "motif-balance", plot_motif_balance(
+    motif_counts, title = "Which motif each read's site matched"))
+  print_legend_table(motif_balance_table(motif_counts))
+  show_fig(id = "motif-verdicts", plot_motif_verdicts(
+    motif_counts, title = "What happened to the reads of each motif"))
+  print_legend_table(motif_verdict_table(motif_counts))
+}
+```
+
+```{r cells-heading, results='asis'}
+# "Cells" is the wrong word for a bulk library, which has barcodes and no cells.
+cat("\n\n# ", if (single_cell) "Cells" else "Barcodes", "\n\n", sep = "")
+```
+
+```{r cell-calling}
+rs_file <- run_files(run, "readstats", experiment = experiment, genome = genome,
+                     modality = "gDNA")
+readstats <- read_readstats(rs_file, sample_filter = settings$sample_filter)
+totals <- cell_totals(readstats)
+
+whitelist <- read_cells(run, experiment, assay = "epi", genome = genome)
+called <- call_cells(totals, whitelist = whitelist$barcodes,
+                     method = settings$cell_method,
+                     min_unique = settings$min_unique_per_cell,
+                     max_unique = settings$max_unique_per_cell)
+```
+
+```{r bulk-note, eval=!single_cell, results='asis'}
+cat("A bulk library has no cells. Its barcode is the DPM-Round 3-DPM combination, ",
+    "and the Round 3 (terminal) tags are there to give the sequencer library ",
+    "complexity, not to make molecules distinguishable -- so counting ",
+    "\"unique fragments per barcode\" would be counting the wrong thing. The ",
+    "per-barcode distributions and the per-epitope ligation counts are ",
+    "therefore single-cell panels only; what a bulk run has to say about its ",
+    "barcodes is below.\n\n", sep = "")
+```
+
+```{r whitelist-note, echo=FALSE, results='asis'}
+if (single_cell && called$method != "whitelist" && !is.null(whitelist$summary)) {
+  floor_counts <- whitelist$summary$min_count
+  cat("> Cells in this report are called here, per sample, from the barcode-rank ",
+      "curve -- not taken from the pipeline. The pipeline's whitelist keeps every ",
+      "barcode with at least ", floor_counts, " matrix counts (",
+      label_exact()(whitelist$summary$barcodes_kept), " of ",
+      label_exact()(whitelist$summary$barcodes_seen), " barcodes). Counts there ",
+      "are ligation events, two per fragment, so that floor sits near ",
+      round(floor_counts / 2), " unique fragments: low enough that the looms and ",
+      "h5ad files miss no cell, and so low that they also hold the top of the ",
+      "background. Filter them with this report's cell list (below) to keep ",
+      "the same cells as these figures.\n\n", sep = "")
+}
+```
+
+```{r cells-singlecell, eval=single_cell, results='asis', fig.width=9, fig.height=5}
+# Emitted from one chunk so the headings only exist when the panels do: a
+# bulk run has no cells, and an empty "### Barcode rank" in the contents is
+# worse than no heading at all. The section heading is emitted here too, or a
+# bulk report would carry a "Barcodes" section inside a "Barcodes" chapter.
+cat("\n\n## Barcodes {.tabset}\n\n")
+show <- function(heading, plot, id) {
+  if (is.null(plot)) return(invisible())
+  cat("\n\n### ", heading, "\n\n", sep = "")
+  show_fig(plot, id)
+}
+show("Barcode rank", plot_cell_knee(called, title = "Barcode rank"), "barcode-rank")
+if (!is.null(called$calls) && "inflection" %in% names(called$calls)) {
+  calls <- called$calls
+  shown <- data.frame(
+    sample = calls$sample,
+    `used` = calls$method,
+    `threshold` = label_exact()(round(calls$threshold)),
+    `cells` = label_exact()(calls$cells),
+    `inflection` = ifelse(is.finite(calls$inflection), label_exact()(round(calls$inflection)), "-"),
+    `cells at inflection` = label_exact()(calls$inflection_cells),
+    `mixture` = ifelse(is.finite(calls$gmm), label_exact()(round(calls$gmm)), "-"),
+    `cells by mixture` = ifelse(is.finite(calls$gmm), label_exact()(calls$gmm_cells), "-"),
+    check.names = FALSE)
+  cat("\n\n", knitr::kable(shown, align = c("l", "l", rep("r", 6)), caption = paste0(
+    "Cells called per sample. Thresholds are unique fragments per barcode. ",
+    "The inflection is the steepest point of the rank curve; the mixture is ",
+    "the lowest barcode in the top component of a three-component mixture on ",
+    "log counts. The two are fitted independently, so close cell counts mean ",
+    "the cliff is unambiguous; a large gap is worth a look at the curve.")),
+    sep = "\n")
+}
+show("Cells per sample", plot_cell_counts(called, title = "Cells called"), "cells-per-sample")
+show("Fragments against unique fragments",
+     (plot_cell_scatter(called, "total_reads") |
+        plot_cell_scatter(called, "valid_reads")) +
+       patchwork::plot_layout(guides = "collect"), "cell-scatter")
+cat("\n\n##\n\n")
+```
+
+```{r cells-export, eval=(single_cell && !is.null(params$cells_out)), results='asis'}
+# The call as a file, so the looms and h5ad files -- filtered only by the
+# pipeline's floor -- can be cut to the same cells as this report.
+export <- called$cells[, c("sample", "cell", "unique_reads", "valid_reads",
+                           "total_reads", "is_cell")]
+export$barcode <- cell_key_to_cb(export$cell, cb_experiment)
+export <- export[order(export$sample, -export$unique_reads),
+                 c("barcode", "sample", "unique_reads", "valid_reads", "total_reads", "is_cell")]
+data.table::fwrite(export, params$cells_out, sep = "\t")
+cat("Every barcode with its call is written to `", basename(params$cells_out),
+    "` in the run's `", basename(dirname(params$cells_out)), "/` directory (", label_exact()(sum(export$is_cell)), " cells of ",
+    label_exact()(nrow(export)), " barcodes). Its `barcode` column is the `CB` ",
+    "tag of the BAMs and the cell names of the matrices.\n\n", sep = "")
+```
+
+```{r cells-bulk, eval=!single_cell, results='asis', fig.width=9, fig.height=5}
+cat("\n\n## Round 3 tags\n\n")
+show_fig(plot_terminal_tags(readstats, "unique_reads",
+                            title = "Unique fragments per Round 3 tag"), "terminal-tags")
+cat("\n\nBulk MAbID adds a mix of Round 3 (terminal) tags to introduce library ",
+    "complexity, so even use across the set is what a healthy library looks ",
+    "like. A tag that dominates is a complexity failure, not a biological ",
+    "signal.\n\n", sep = "")
+```
+
+```{r cell-metrics, eval=single_cell, results='asis', fig.width=7, fig.height=4.5}
+cat("\n\n## Per-barcode statistics {.tabset}\n\n")
+cat("Counted in fragments: one per read pair (or per read, in a single-end read ",
+    "mode), whatever its two ligation events. **Unique fragments** passed every filter ",
+    "and are not PCR duplicates; **Fragments** are all demultiplexed ones.\n\n", sep = "")
+metrics <- list(
+  `Unique fragments` = "unique_reads", Fragments = "total_reads",
+  `QC pass rate` = "valid_fraction", Duplication = "duplicate_rate")
+titles <- list(
+  `Unique fragments` = "Unique fragments per barcode", Fragments = "Demultiplexed fragments per barcode",
+  `QC pass rate` = "Fraction of a barcode's fragments that pass QC",
+  Duplication = "Duplication rate per barcode")
+for (nm in names(metrics)) {
+  p <- plot_cell_distribution(called, metrics[[nm]], title = titles[[nm]])
+  if (is.null(p)) next
+  cat("\n\n### ", nm, "\n\n", sep = "")
+  show_fig(p, paste0("cell-metric-", metrics[[nm]]))
+}
+cat("\n\n##\n\n")
+```
+
+```{r cell-epitope-data, include=FALSE}
+# Not under eval=single_cell: the next chunk's fig.height reads the layout,
+# and knitr evaluates chunk options even for a chunk it then skips.
+epi_totals <- if (single_cell) cell_epitope_totals(readstats, called) else NULL
+epi_layout <- if (single_cell) epitope_facet_layout(epi_totals) else
+  list(nrow = 1, height = 4.5)
+```
+
+```{r cell-epitope, eval=single_cell, results='asis', fig.width=10, fig.height=epi_layout$height}
+cat("\n\n## Per epitope {.tabset}\n\n")
+cat("Counted in ligation events: a fragment counts once for each of its two ends that ",
+    "names the epitope, so a homotone fragment counts twice for its epitope and a ",
+    "heterotone one once for each. This is the unit of the split BAMs and the ",
+    "matrices. **Unique ligation events** are from unique fragments; **Ligation events** from ",
+    "every demultiplexed fragment, duplicates included.\n\n", sep = "")
+# Unique ligations first: it is what the matrices are built from. All
+# ligations is the same panel before duplicates are collapsed, and the two
+# together say whether an epitope is deep or merely sequenced hard.
+epitope_panels <- list(
+  list(tab = "Unique ligation events", metric = "unique_reads",
+       title = "Unique ligation events per cell, by epitope"),
+  list(tab = "Ligation events", metric = "total_reads",
+       title = "Ligation events per cell, by epitope"))
+for (panel in epitope_panels) {
+  p <- plot_cell_epitope_distribution(epi_totals, panel$metric, title = panel$title,
+                                      nrow = epi_layout$nrow)
+  if (is.null(p)) next
+  cat("\n\n### ", panel$tab, "\n\n", sep = "")
+  show_fig(p, paste0("cell-epitope-", panel$metric))
+}
+cat("\n\n##\n\n")
+```
+
+```{r plate-data, include=FALSE}
+with_wells <- if (have_plate)
+  add_wells(called$cells[called$cells$is_cell == TRUE, ], tag_library) else NULL
+plate_layout <- if (have_plate) plate_facet_layout(with_wells, width = 10) else
+  list(ncol = NULL, height = 4)
+```
+
+```{r plate, eval=have_plate, results='asis', fig.width=10, fig.height=plate_layout$height}
+cat("\n\n## Plate layout {.tabset}\n\n")
+cat("The Round 1 tag is the first round of barcoding, so it is a plate well. A ",
+    "gradient across the plate is a handling artefact and an empty well is a ",
+    "pipetting one; neither is visible in any per-sample summary. Each map is ",
+    "paired with a second one holding the same wells relative to their own ",
+    "sample's mean, which puts every sample on one scale and gives each its ",
+    "coefficient of variation.\n\n", sep = "")
+
+# Per well: totals (what the well delivered), cells (how many it held), and
+# fragments per cell (how deeply each of them was sequenced) -- a well can be
+# full of cells and still be shallow.
+plate_panels <- list(
+  list(metric = "unique_reads", stat = "sum", what = "Unique fragments", tab = "per well",
+       map = "Unique fragments recovered per well",
+       var = "Unique fragments per well against the sample mean"),
+  list(metric = "unique_reads", stat = "cells", what = "Cells", tab = "per well",
+       map = "Cells called per well",
+       var = "Cells per well against the sample mean"),
+  list(metric = "total_reads", stat = "mean", what = "Fragments", tab = "per cell",
+       map = "Fragments per cell, averaged over each well's cells",
+       var = "Fragments per cell per well against the sample mean"))
+
+for (panel in plate_panels) {
+  p <- plot_plate(with_wells, panel$metric, panel$stat, title = panel$map,
+                  ncol = plate_layout$ncol)
+  if (!is.null(p)) {
+    cat("\n\n### ", panel$what, " ", panel$tab, "\n\n", sep = "")
+    show_fig(p, "plate-map")
+  }
+  v <- plot_plate_cv(with_wells, panel$metric, panel$stat, title = panel$var,
+                     ncol = plate_layout$ncol)
+  if (!is.null(v)) {
+    cat("\n\n### ", panel$what, " ", panel$tab, ": variation\n\n", sep = "")
+    show_fig(v, "plate-variation")
+  }
+}
+cat("\n\n##\n\n")
+```
+
+```{r duplets, eval=single_cell, results='asis', fig.width=10, fig.height=7}
+duplets <- duplet_data(called, fdr = settings$duplet_fdr, min_reads = settings$duplet_min_reads,
+                       deep_mads = settings$duplet_deep_mads,
+                       pooled = if (length(run$genomes) > 1)
+                         library_barcodes(run, experiment, genome, called, settings))
+if (!is.null(duplets)) {
+  cat("\n\n## Duplets\n\n")
+  cat("Three ways a barcode can hold more than one cell. **By chance**: two cells ",
+      "of one Round 1 well draw the same Round 2 and Round 3 barcode. **Co-travelling**: ",
+      "cells that stay together through a pooling step go into the same next-round well, ",
+      "so more barcodes of one Round 1 barcode end up in one Round 2 barcode (or of one ",
+      "Round 2 barcode in one Round 3 barcode) than a random split puts there. ",
+      "**Unusually deep**: a clump that stays together through all three rounds keeps one ",
+      "barcode, and shows up as a cell far deeper than its sample's others.\n\n", sep = "")
+
+  cat("\n\n### Co-travelling links\n\n")
+  cat("Each link (a barcode of one round and a barcode of the next) is tested on its ",
+      "number of barcodes, not its reads, so one deeply sequenced cell cannot make it look ",
+      "co-travelling: a binomial test against the target's share of all barcodes of the ",
+      "round, false discovery rate ", scales::percent(duplets$fdr), ". A barcode counts ",
+      "with at least ", duplets$min_reads, " reads; a background barcode only when it is not ",
+      "a one-base error copy of a deep barcode on its link (a called cell always is a cell). ",
+      "The test regards the combined library: pooling happened before anything ",
+      "was aligned, so it runs over every barcode with reads, cells and background, ",
+      if (duplets$pooled) paste0("of all references of this run (",
+                                 paste(run$genomes, collapse = ", "), "; a barcode with ",
+                                 "reads in two references counted once)") else "of this run",
+      ".\n\n", sep = "")
+  report_table(link_test_table(duplets), align = c("l", rep("r", 5)),
+               caption = paste0("Links per pooling round, over the ",
+                                if (duplets$pooled) "combined library (all references)"
+                                else "library"))
+  cat("<p class=\"table-legend\"><b>2+ barcodes</b>: links that two or more barcodes went ",
+      "along, the only ones that can test positive. <b>their barcodes</b>, <b>their reads</b>: ",
+      "the barcodes on the co-travelling links, and their share of the round's reads.</p>\n\n",
+      sep = "")
+  sticky <- sticky_links_table(duplets)
+  if (!is.null(sticky)) {
+    report_table(sticky, align = c("l", "r", "r", "r", "l"),
+                 caption = paste0("The co-travelling links", if (nrow(sticky) == 20)
+                   " (the 20 most significant)"))
+    cat("<p class=\"table-legend\"><b>link</b>: the two barcodes by plate well; ",
+        "<b>barcodes</b>: barcodes that went along the link; ",
+        "<b>expected</b>: what a random split sends along it; <b>q</b>: Benjamini-Hochberg ",
+        "adjusted p value; <b>called cells</b>: cells of this reference on the link, by ",
+        "sample.</p>\n\n", sep = "")
+  }
+
+  cat("\n\n### Per sample\n\n")
+  report_table(duplet_table(duplets), align = c("l", rep("r", 7)),
+               caption = "Expected duplets and flagged cells, called cells of this reference")
+  legend <- duplet_table_legend(duplets)
+  cat("<p class=\"table-legend\">",
+      paste0("<b>", names(legend), "</b>: ", legend, collapse = "; "), ".</p>\n\n", sep = "")
+
+  cat("\n\n### Barcode flow {.tabset}\n\n")
+  flow_colours <- sample_palette(duplets$barcodes$sample[duplets$barcodes$is_cell])
+  for (.sample in sort(unique(duplets$barcodes$sample[duplets$barcodes$is_cell]))) {
+    cat("\n\n#### ", .sample, "\n\n", sep = "")
+    show_fig(plot_barcode_flow(duplets, .sample, colours = flow_colours,
+                               title = paste0(.sample, ": barcodes from Round 1 to Round 2 to Round 3")),
+             "duplet-flow", cache = TRUE)
+  }
+  cat("\n\n##\n\n")
+}
+```
+
+```{r cdna-heading, eval=transcriptome, results='asis'}
+cat("\n\n# Transcriptome\n\n")
+```
+
+```{r cdna, eval=transcriptome, results='asis', fig.width=9, fig.height=6}
+cdna_tagstats <- read_tagstats(run_files(run, "tagstats", experiment = experiment,
+                                         genome = genome, modality = "cDNA")[1])
+cdna_links <- sankey_read_fate(cdna_tagstats)
+show_fig(id = "cdna-sankey", plot_sankey(sankey_layout(cdna_links),
+                  palette = sankey_palette(cdna_tagstats$library),
+                  title = paste0(experiment, " - cDNA read fate"),
+                  subtitle = "`umi_missing` reads are gDNA molecules amplified into the cDNA pull-down"))
+```
+
+```{r cdna-depth, eval=transcriptome, results='asis', fig.width=9, fig.height=4}
+d <- run_files(run, "library_depth", experiment = experiment, modality = "cDNA")
+if (length(d)) {
+  cdna_sat <- plot_library_saturation(read_library_depth(d[1]),
+                                      read_mode = run_read_mode(run, "cDNA"))
+  show_fig(cdna_sat$saturation, "cdna-saturation")
+  show_fig(cdna_sat$complexity, "cdna-complexity")
+}
+```
+
+```{r cdna-cells, eval=transcriptome, results='asis', fig.width=9, fig.height=5}
+rna_rs <- run_files(run, "readstats", experiment = experiment, genome = genome,
+                    modality = "cDNA")
+if (length(rna_rs)) {
+  rna_readstats <- read_readstats(rna_rs[1], sample_filter = settings$sample_filter)
+  rna_totals <- cell_totals(rna_readstats)
+  rna_whitelist <- read_cells(run, experiment, assay = "rna", genome = genome)
+  rna_called <- call_cells(rna_totals, whitelist = rna_whitelist$barcodes,
+                           method = settings$cell_method,
+                           min_unique = run$params$min_umis_per_cell %||% 10)
+  show_fig(plot_cell_knee(rna_called, title = "Barcode rank (UMIs)"), "cdna-knee")
+  show_fig(plot_cell_distribution(rna_called, "unique_reads", title = "UMIs per cell"), "cdna-umis")
+}
+```
+
+```{r cdna-genes, eval=transcriptome, fig.height=4}
+genes_stats <- read_matrix_stats(run, "genes", genome = genome, config = adapter_config)
+if (!is.null(genes_stats)) {
+  knitr::kable(genes_stats[, c("sample", "epitope", "cells", "genes", "umis")])
+}
+```
+
+# Outputs written
+
+```{r outputs-written, echo=FALSE, results='asis', fig.width=9, fig.height=4.5}
+tiles <- read_matrix_stats(run, "tiles", genome = genome, config = adapter_config)
+fragment_stats <- read_fragment_stats(run, genome = genome, config = adapter_config)
+
+# One line per kind of output, saying what is in it, so the constants (bin
+# count, blacklist, the pipeline's barcode floor) are stated once rather than
+# repeated down every row of a table.
+lines <- character()
+if (!is.null(tiles) && nrow(tiles)) {
+  bins <- max(tiles$bins); blacklisted <- max(tiles$bins_blacklisted %||% 0)
+  # The run's bin_size parameter; for a run that did not record it, the
+  # standard chromosomes over the bin count recovers it (hg38: 3.1 Gb over
+  # 310,096 bins is 10 kb).
+  bin_size <- (run_bin_size(run) %||%
+    c(default = signif(sum(as.numeric(chrom_sizes[std_chroms])) / bins, 1)))[["default"]]
+  views <- intersect(c("all", "homotone", "heterotone"), unique(tiles$ligation))
+  holds <- if (single_cell) paste0(
+    "up to ", label_exact()(max(tiles$cells)), " barcodes -- the pipeline's floor of ",
+    whitelist$summary$min_count %||% "?", " matrix counts, of which ",
+    label_exact()(sum(called$cells$is_cell)), " are cells in this report (filter with ",
+    "the cell list above)") else "one column per sample that carries the epitope"
+  lines <- c(lines, paste0(
+    "- **Tile matrices** (h5ad, h5mu, loom): ", nrow(tiles), " -- one per epitope and ",
+    "ligation view (", paste(views, collapse = ", "), "). Each has ", label_exact()(bins),
+    " bins of about ", format_bp(bin_size),
+    if (blacklisted > 0) paste0(" (", label_exact()(blacklisted), " of them blacklisted)") else "",
+    " and ", holds, "."))
+}
+have_fragment_files <- !is.null(fragment_stats) && nrow(fragment_stats) &&
+  sum(fragment_stats$fragments) > 0
+if (!is.null(fragment_stats) && nrow(fragment_stats)) {
+  all_view <- fragment_stats[fragment_stats$ligation == "all", ]
+  lost <- sum(all_view$no_fragment_length) / max(1, sum(all_view$reads))
+  lines <- c(lines, paste0(
+    "- **Fragment files**: ", nrow(fragment_stats), " -- one per sample, epitope and ",
+    "ligation view, ", label_counts(accuracy = 0.1)(sum(all_view$fragments)),
+    " fragments in the `all` view. ",
+    if (have_fragment_files) paste0(
+      scales::percent(lost, accuracy = 0.1), " of records have no fragment length ",
+      "(religated pairs) and are not written.")
+    else paste0("Every file is empty: no record has a fragment length, which is what a ",
+                "single-end read mode gives. The matrices come from the tagged BAM and ",
+                "are not affected.")))
+}
+if (length(lines)) cat(lines, sep = "\n")
+cat("\n\n")
+
+if (have_fragment_files) {
+  show_fig(id = "output-grid", plot_output_grid(
+    fragment_stats, "fragments", "fragments",
+    title = "Fragments written per sample and epitope",
+    caption = wrap_text(paste0(
+      "One tile per fragment file. A sample that is pale across every epitope ",
+      "came out thin; an epitope that is pale in every sample is a weak antibody ",
+      "or a shallow mark."), 110)))
+}
+# Without fragment files (bulk, or a single-end read mode) there is no
+# per-sample breakdown to draw: the matrices pool every sample, and a grid of
+# one column would repeat the table below.
+
+epitope_table <- matrix_epitope_table(tiles)
+if (!is.null(epitope_table)) {
+  cat("\n\nLigations in the tile matrices, per epitope and view. A homotone ",
+      "fragment counts twice for its epitope, so the homotone share is the part of ",
+      "an epitope's signal that both ends of a fragment agree on.\n\n", sep = "")
+  cat(knitr::kable(epitope_table, row.names = FALSE,
+                   align = c("l", rep("r", ncol(epitope_table) - 1))), sep = "\n")
+  cat("\n\n")
+}
+```
+
+# Coverage tracks
+
+Tracks are the pipeline's bigWigs, read over the region and binned to the panel
+resolution. The top 0.1% of bins is clipped so a few pile-ups do not set the
+scale, and tracks are rescaled to a common axis so shape can be compared across
+libraries of different depth.
+
+```{r tracks, eval=length(settings$track_regions) > 0, results='asis', fig.width=10, fig.height=9}
+# One tab per ligation view the run produced, under each region.
+figs <- lapply(setNames(ligation_views, ligation_views), function(view) {
+  tracks <- track_table(run, genome, ligation = view, samples = settings$sample_filter,
+                        extra = preset_tracks(presets, "use_tracks"))
+  plot_track_regions(tracks, settings$track_regions, models = gene_models,
+                     flank = settings$region_flank, chrom_sizes = chrom_sizes,
+                     scale_by = settings$track_scale, features = track_features,
+                     sparse_fraction = settings$track_sparse_fraction %||% 0.01)
+})
+
+# Each figure is emitted through its own child chunk so it can carry its own
+# fig.height. A coverage track is a fixed physical height, so the figure has to
+# grow with the number of tracks rather than squeezing them into one size.
+for (i in seq_along(settings$track_regions)) {
+  if (all(vapply(figs, function(f) is.null(f[[i]]), logical(1)))) next
+  cat("\n\n## ", as.character(settings$track_regions[i]), " {.tabset}\n\n", sep = "")
+  for (view in ligation_views) {
+    .track_figure <- figs[[view]][[i]]
+    if (is.null(.track_figure)) next
+    cat("\n\n### ", view, "\n\n", sep = "")
+    cat(knitr::knit_child(
+      text = c(
+        sprintf("```{r track-%s-%d-%s, echo=FALSE, results='asis', fig.width=10, fig.height=%.2f}",
+                genome, i, view, attr(.track_figure, "height_in") %||% 9),
+        "show_fig(.track_figure, 'tracks')",
+        "```"),
+      envir = environment(), quiet = TRUE))
+  }
+}
+```
+
+`r if (!have_genes) paste0("_No GTF for this reference (none in the settings, none beside the reference), so the tracks have no gene panel", if (length(skipped_regions)) paste0(" and the regions named by gene (", paste(skipped_regions, collapse = ", "), ") are left out") else "", "._")`
+
+```{r cell-matrices, eval=(single_cell && have_fragments), results='asis', fig.width=9, fig.height=8}
+cat("\n\n# Single-cell signal\n\n")
+cat("One row per cell, one column per bin, over the same coordinates as the ",
+    "tracks. Only the strongest cells per sample are drawn -- a cell with a ",
+    "handful of fragments contributes noise rather than structure.\n\n", sep = "")
+keep <- top_cells(called, n = settings$top_cells)
+cells_by_sample <- split(cell_key_to_cb(keep$cell, cb_experiment), keep$sample)
+
+for (region_spec in settings$matrix_regions) {
+  region <- resolve_region(region_spec, genes = genes, flank = settings$region_flank,
+                           chrom_sizes = chrom_sizes)
+  cat("\n\n## ", region$label, "\n\n", sep = "")
+  for (epitope in sort(unique(parse_output_name(
+      run_files(run, "fragments", genome = genome))$epitope))) {
+    files <- fragment_files_for(run, genome, epitope,
+                                ligation = settings$matrix_ligation,
+                                samples = settings$sample_filter)
+    if (!length(files)) next
+    cat("\n\n### ", epitope, "\n\n", sep = "")
+    # Its own child chunk, so the figure can be as tall as its blocks.
+    .matrix_args <- list(files = files, region = region, epitope = epitope)
+    cat(knitr::knit_child(
+      text = c(
+        sprintf("```{r cell-matrix-%s-%s, echo=FALSE, results='asis', fig.width=9, fig.height=%.2f}",
+                make.names(region$label), make.names(epitope),
+                cell_matrix_height_in(cells_by_sample[names(files)])),
+        ".matrix_info <- plot_cell_matrix(.matrix_args$files, .matrix_args$region, cells_by_sample,",
+        "                 bin_size = settings$bin_size, title = .matrix_args$epitope)",
+        "cat(caption_html(cell_matrix_caption(.matrix_info, fixed = !is.null(settings$bin_size))))",
+        "```"),
+      envir = environment(), quiet = TRUE))
+  }
+}
+```
+
+# Reference comparisons
+
+```{r presets-note, echo=FALSE, results='asis'}
+if (is.null(presets)) {
+  cat("_No reference presets apply to **", genome, "**, so this chapter has the ",
+      "correlation between the run's own tracks only. Point `reference_presets` ",
+      "at a CSV (see `reference_presets_template.csv`) for FRiP, reference ",
+      "tracks and tornado plots._\n\n", sep = "")
+} else {
+  shown <- presets[, c("label", "sample", "epitope", "anchor", "use_frip",
+                       "use_correlation", "use_tornado")]
+  shown$sample[is.na(shown$sample)] <- "every sample"
+  shown$epitope[is.na(shown$epitope)] <- ""
+  cat("Reference data applied to this report, from `",
+      basename(settings$reference_presets), "`:\n\n", sep = "")
+  print(knitr::kable(shown, col.names = c("set", "sample", "epitope", "anchor",
+                                           "FRiP", "correlation", "tornado")))
+}
+```
+
+## Correlation {.tabset}
+
+Pearson correlation between the run's coverage tracks of one ligation view,
+over `r format_bp(settings$correlation_bin_size)` bins of the standard
+chromosomes. Bins without signal in any track are left out and the top 0.1% of
+each track is capped. Reference tracks, where a preset supplies them, are drawn
+with the samples and get their own panel below the heatmap.
+
+```{r correlation, results='asis', fig.width=8.5, fig.height=7.4}
+correlation_refs <- preset_tracks(presets, "use_correlation")
+for (view in ligation_views) {
+  cat("\n\n### ", view, "\n\n", sep = "")
+  bw <- track_table(run, genome, ligation = view, samples = settings$sample_filter,
+                    extra = correlation_refs)
+  if (nrow(bw) < 2) { cat("_Fewer than two tracks._\n\n"); next }
+  # The tab names the view; the labels need not repeat it.
+  bw$label[bw$kind == "sample"] <- paste(bw$sample, bw$epitope, sep = " | ")[bw$kind == "sample"]
+  epitope_of <- setNames(bw$epitope, bw$label)
+  mat <- bigwig_matrix(setNames(bw$path, bw$label), chrom_sizes,
+                       bin_size = settings$correlation_bin_size,
+                       chroms = settings$correlation_chroms %||% std_chroms,
+                       settings = settings)
+  ComplexHeatmap::draw(plot_correlation(mat, epitope_of = epitope_of,
+                                        title = paste0("Track correlation, ", view)),
+                       heatmap_legend_side = "right")
+  refs <- bw$label[bw$kind == "reference"]
+  if (length(refs)) {
+    .ref_figure <- plot_correlation_to_references(mat, refs, epitope_of = epitope_of)
+    cat(knitr::knit_child(text = c(
+      sprintf("```{r corr-ref-%s-%s, echo=FALSE, results='asis', fig.width=9, fig.height=%.1f}",
+              genome, view, correlation_to_references_height(length(refs))),
+      "show_fig(.ref_figure, 'correlation-references')", "```"), envir = environment(), quiet = TRUE))
+  }
+}
+```
+
+```{r frip-setup, include=FALSE}
+frip_sets <- preset_paths(presets, "bed", "use_frip")
+have_frip <- length(frip_sets) > 0 &&
+  (have_fragments || length(run_files(run, "split_bam", genome = genome)) > 0)
+```
+
+`r if (have_frip) "## Fraction of fragments in peaks {.tabset}"`
+
+`r if (have_frip) paste0(if (single_cell) paste0("Per-cell FRiP of the strongest ", settings$top_cells, " cells per sample") else "FRiP of each sample's split BAM, counted as the published references are", ", for every peak set a preset assigns to the samples in this report. Every epitope is scored against every peak set, so the matching epitope should stand out. Below each panel, the ", if (single_cell) "median " else "", "FRiP as log2 enrichment over what randomly placed fragments would reach.")`
+
+```{r frip, eval=have_frip, results='asis', fig.width=10, fig.height=6.5 + 4.5 * (epi_layout$nrow - 1)}
+frip_presets <- presets[presets$use_frip == TRUE & !is.na(presets$bed), ]
+peak_beds <- setNames(frip_presets$bed, frip_presets$label)
+peak_sets <- lapply(peak_beds, load_peaks, keep_chroms = names(chrom_sizes))
+# The read-based FRiP of the published data behind each peak set: its own BAM,
+# or that of the reference for the same epitope.
+reference_bam <- function(row) {
+  if (!is.na(row$bam)) return(row$bam)
+  same <- presets$bam[!is.na(presets$bam) & !is.na(presets$epitope) &
+                        presets$epitope %in% row$epitope]
+  if (length(same)) same[1] else NA_character_
+}
+for (view in ligation_views) {
+  # A tab per peak set inside each ligation view.
+  cat("\n\n### ", view, " {.tabset}\n\n", sep = "")
+  frip_samples <- unique(unlist(lapply(frip_presets$sample, preset_row_samples,
+                                       report_samples, cell_types)))
+  frip <- if (single_cell) {
+    collect_frip(settings, run, genome, peak_beds, called, cb_experiment, ligation = view,
+                 top_n = settings$top_cells)
+  } else {
+    bulk_frip(settings, run, genome, peak_beds, ligation = view, samples = frip_samples)
+  }
+  if (is.null(frip)) { cat("_No cells with fragments._\n\n"); next }
+  frip <- frip[sample %in% frip_samples]   # data.table: `frip` here would be the column
+  for (i in seq_len(nrow(frip_presets))) {
+    row <- frip_presets[i, ]
+    bam <- reference_bam(row)
+    ref <- if (is.na(bam)) NA_real_ else reference_frip(settings, run, bam, peak_beds[[row$label]])
+    if (!any(frip$peak_set == row$label & is.finite(frip$frip))) next
+    cat("\n\n#### ", row$label, "\n\n", sep = "")
+    .expected <- expected_frip(peak_sets[[row$label]], chrom_sizes)
+    show_fig(plot_frip(frip, row$label, expected = .expected, reference = ref,
+                       nrow = epi_layout$nrow), "frip", cache = TRUE)
+  }
+}
+```
+
+```{r tornado-setup, include=FALSE}
+have_tornado <- !is.null(presets) && any(presets$use_tornado & !is.na(presets$bed)) &&
+  length(run_files(run, "split_bam", genome = genome)) > 0
+```
+
+`r if (have_tornado) "## Tornado plots {.tabset}"`
+
+`r if (have_tornado) paste0("Signal of every track around every region set the presets name, binned as deepTools' computeMatrix bins it, ", if (as.numeric(settings$tornado_max_regions %||% 0) > 0) paste0("at most ", settings$tornado_max_regions, " regions per set (randomly chosen)") else "every region in each set", ". Sample tracks are rebuilt from the split BAMs at ", format_bp(settings$tornado_bin_size), " resolution and CPM-normalised; each region set has its own window (its flank, and for scaled sets the body length, from the presets). Strand is honoured: regions on the minus strand are read right to left. The summary tab draws the ", summary_label(settings$tornado_summary), " per bin (setting tornado_summary); the heatmaps tab one row per region.")`
+
+```{r tornado, eval=have_tornado, results='asis', fig.width=10, fig.height=8}
+sets <- tornado_sets(presets, settings)
+tornado_refs <- presets[presets$use_tornado == TRUE & !is.na(presets$bigwig) &
+                          !is.na(presets$epitope), , drop = FALSE]
+emit_figure <- function(label, code, size) {
+  cat(knitr::knit_child(text = c(
+    sprintf("```{r %s, echo=FALSE, results='asis', fig.width=%.1f, fig.height=%.1f}", label,
+            size[["width"]], size[["height"]]),
+    code, "```"), envir = parent.frame(), quiet = TRUE))
+}
+for (view in ligation_views) {
+  cat("\n\n### ", view, " {.tabset}\n\n", sep = "")
+  # Nothing is built here: tornado_view() makes the data only when a figure is
+  # not in the figure cache.
+  tracks <- tornado_tracks(settings, run, genome, view, samples = settings$sample_filter,
+                           build = FALSE)
+  if (is.null(tracks)) { cat("_No split BAMs._\n\n"); next }
+  refs <- tornado_refs[tornado_refs$epitope %in% tracks$epitope & !duplicated(tornado_refs$epitope), ]
+  if (nrow(refs)) {
+    tracks <- rbind(tracks, data.frame(label = paste0("reference ", refs$epitope), sample = NA,
+                                       epitope = refs$epitope, path = refs$bigwig,
+                                       kind = "reference", bam = NA_character_))
+  }
+  .tornado <- tornado_view(settings, run, genome, tracks, sets, names(chrom_sizes))
+  n_sets <- sum(.tornado$produced)
+  if (!n_sets) { cat("_No region set produced a matrix._\n\n"); next }
+  epitopes <- sort(unique(tracks$epitope))
+  tag <- paste(genome, view, sep = "-")
+
+  cat("\n\n#### summary\n\n")
+  .title <- paste0("Summary profiles, ", view)
+  by_region <- identical(settings$tornado_rows, "regions")
+  # Every heatmap of the view gets the same grid, so its panels display at one size.
+  .slots <- max(length(epitopes), table(tracks$epitope))
+  .size <- if (by_region) tornado_size(n_sets, .slots) else tornado_size(.slots, n_sets)
+  # The summary has a panel per epitope, not per track: its own grid and size,
+  # so it fills the page rather than the heatmaps' wider frame.
+  .sum_slots <- length(epitopes)
+  .sum_size <- if (by_region) tornado_summary_size(n_sets, .sum_slots) else
+    tornado_summary_size(.sum_slots, n_sets)
+  emit_figure(paste0("tornado-summary-", tag),
+              "show_fig(plot_tornado_summary(.tornado, stat = settings$tornado_summary, rows = settings$tornado_rows, title = .title, slots = .sum_slots), 'tornado-summary', cache = TRUE)",
+              .sum_size)
+
+  cat("\n\n#### heatmaps {.tabset}\n\n")
+  for (.epitope in epitopes) {
+    cat("\n\n##### ", .epitope, "\n\n", sep = "")
+    .title <- paste0(.epitope, ", ", view)
+    emit_figure(paste0("tornado-heatmap-", tag, "-", gsub("[^A-Za-z0-9]", "", .epitope)),
+                "show_fig(plot_tornado_heatmaps(.tornado, .epitope, rows = settings$tornado_rows, title = .title, slots = .slots), 'tornado-heatmap', cache = TRUE)",
+                .size)
+  }
+}
+```
+
+```{r nav-fix, echo=FALSE, results='asis'}
+# Last thing in the document: see R/90-nav.R for what it repairs.
+report_nav_script()
+```

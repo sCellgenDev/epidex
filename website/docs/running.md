@@ -1,0 +1,268 @@
+# Running epidex
+
+A run is started from its workbook with the launcher, `epidex`, in the
+pipeline directory. It has three commands:
+
+| Command | Does |
+|---|---|
+| `epidex run WORKBOOK` | Check the workbook and its FASTQs, then start Nextflow |
+| `epidex workbook WORKBOOK` | Add or refresh the Site, Pipeline settings and Report sheets |
+| `epidex report WORKBOOK` | Render the QC report again from the Report sheet |
+
+Each run is described step by step in the [Quick start](quickstart.md), and
+for each kind of experiment in [Examples](examples.md).
+
+## `epidex run`
+
+```bash
+epidex run EXP001_config.xlsx --input /data/EXP001 --outdir /data/EXP001/results
+epidex run EXP001_config.xlsx --dry-run          # check everything, start nothing
+epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow run
+```
+
+| Option | |
+|---|---|
+| `--input DIR` | The directory holding `gDNA/` (and `cDNA/`). Default: the workbook's directory, unless the Pipeline settings sheet names one |
+| `--outdir DIR` | Where the results go. Default: `<input>/results`, unless the sheet names one |
+| `--dry-run` | Check the workbook, the FASTQs and the genomes; print the Nextflow command; start nothing |
+| `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins: `-- -resume`, `-- -profile slurm,apptainer,test` |
+
+The launcher reads the workbook, checks it and the FASTQs it points at, writes
+the settings to `<outdir>/pipeline_info/workbook_params.json`, and starts
+Nextflow on the host. It reads the workbook with the host's `python3` when that
+has `openpyxl`, and inside the image otherwise.
+
+### Where settings come from
+
+Later sources win:
+
+1. the pipeline's defaults in `nextflow.config`;
+2. the workbook's Site, Pipeline settings and Report sheets;
+3. the command line.
+
+Only workbook values that differ from the pipeline's defaults are passed, so a
+workbook made for an older version does not pin defaults that have changed
+since. The settings that change results are explained on
+[Configuration options](configuration.md); every one is listed in the
+[Parameter reference](modules/parameters.md).
+
+## `epidex workbook`
+
+```bash
+epidex workbook EXP001_config.xlsx                                   # add or refresh the sheets
+epidex workbook EXP001_config.xlsx --set profile=local-small --set reference_dir=/refs
+epidex workbook EXP001_config.xlsx --out EXP001_config.v2.xlsx       # write a copy
+```
+
+It adds the Site, Pipeline settings and Report sheets to a workbook that lacks
+them, with the pipeline's current defaults, a drop-down where the choices are
+fixed and a description on every setting. On an existing workbook it brings
+colours, comments and drop-downs up to date and keeps every value.
+`--set KEY=VALUE` pre-fills a Site or Pipeline settings value (repeatable);
+Report settings are typed into the Report sheet.
+
+The Site sheet holds what describes the machine rather than the experiment:
+
+| Setting | |
+|---|---|
+| `profile` | `slurm`, `local` or `local-small` (see [Profiles](#profiles)) |
+| `container_engine` | `apptainer` (default), `singularity` or `docker` |
+| `slurm_queue` | A Slurm partition; empty uses the cluster's default |
+| `max_cpus`, `max_memory`, `max_time` | Ceilings for any one task; empty for none |
+| `work_dir` | Nextflow's work directory; empty puts it beside `outdir` |
+| `reference_dir`, `index_dir` | Where the genomes are, and where their indexes are kept when the reference tree is read-only |
+| `container_image`, `container_binds` | The image, and extra directories to make visible inside it |
+| `email`, `email_on_fail` | Mail when the run finishes, or only when it fails |
+
+## `epidex report`
+
+The QC report is off by default. With `make_report` set to TRUE on the Report
+sheet, it is rendered when the run finishes. To render it again after changing
+the Report sheet (a region added, a tornado plot set):
+
+```bash
+epidex report EXP001_config.xlsx --outdir /data/EXP001/results
+```
+
+It rewrites `<outdir>/pipeline_info/report_settings.yml` and renders the way
+the run does: as a Slurm job of its own when the Site sheet's profile is
+`slurm` (`--local` renders on this machine instead), with `report_cpus`,
+`report_memory` and `report_time`. The run's `report_cache/` is reused, so
+only the parts the change touched are computed again. `--dry-run` prints the
+command and starts nothing. See [The QC report](report.md).
+
+## Profiles
+
+The Site sheet's `profile` and `container_engine` choose the Nextflow profiles
+`epidex run` passes. With Nextflow directly, combine them yourself:
+`-profile slurm,apptainer`.
+
+| Profile | Use |
+|---|---|
+| `slurm` | Every task is a Slurm job, in `slurm_queue` or the cluster's default partition |
+| `local` | Every task runs on this machine, within `max_cpus` and `max_memory`. (Not a Nextflow profile: it is Nextflow's default executor) |
+| `local-small` | A laptop or small workstation: 8 CPUs and 14 GB at most, smaller chunks. Aligner memory is still derived from the reference |
+| `apptainer`, `singularity` | The container runtime: bind paths derived from the run's settings, a 2 h pull timeout |
+| `docker` | Docker, with an image you provide in `container_image` |
+| `test`, `test_multigenome`, `test_bulk` | End-to-end test runs on a dataset found under `--test_data_dir`: single cell gDNA + cDNA on mm10, single cell on hg38 + mm10, and bulk on mm10. The test datasets are not distributed with the pipeline |
+
+## On this machine
+
+Set `profile` to `local`, or `local-small` on a laptop, and run in the
+foreground, ideally inside `screen` or `tmux`:
+
+```bash
+epidex run EXP001_config.xlsx --outdir /data/EXP001/results
+```
+
+On a shared interactive node, set `max_cpus` and `max_memory` to what your
+session was given: Nextflow otherwise sees the whole node.
+
+## On a Slurm cluster
+
+Set `profile` to `slurm`. Nextflow itself then runs for as long as the run
+does (hours to days) and submits each task as a job, so start Nextflow in a
+small job of its own rather than on the login node:
+
+```bash
+sbatch -c 2 --mem 8G -t 3-00:00:00 -o epidex_%j.log --wrap \
+    "module load nextflow apptainer; epidex run /data/EXP001/EXP001_config.xlsx --outdir /data/EXP001/results"
+```
+
+Replace the `module load` with whatever provides `nextflow` and `apptainer`
+on your cluster, for example `micromamba activate epidex`. Follow progress in
+the log, or with `squeue -u $USER`.
+
+Where things go:
+
+| | |
+|---|---|
+| `--outdir` | The results |
+| work directory | Nextflow's intermediates, by far the largest. Created beside the results, as `<parent of outdir>/work`, so it lands on the same filesystem. `work_dir` on the Site sheet or `-- -work-dir DIR` moves it |
+| `<reference_dir>/<genome>/index/` | Indexes built on a genome's first run, reused afterwards |
+
+All three must be on storage every node sees, not on a node-local `/tmp` and
+preferably not in a quota-limited home directory. By default intermediates
+are deleted as soon as nothing downstream needs them (`keep_intermediates`).
+
+## Resuming
+
+```bash
+epidex run EXP001_config.xlsx --outdir /data/EXP001/results -- -resume
+```
+
+`-resume` reuses finished tasks only when `keep_intermediates` is TRUE. By
+default each task's files are deleted once the tasks that read them have
+finished, so a resumed run starts those tasks again; the pipeline warns when
+the two are combined. For a first run of a new kind of library, set
+`keep_intermediates` to TRUE, then delete the work directory once the results
+are right.
+
+## Multiple reference genomes
+
+Name them. The names come from the workbook's `Well to genome` or `Sample to
+genome` table and resolve to directories under `--reference_dir`:
+
+```bash
+--reference_dir /refs --genomes hg38,mm10
+```
+
+Reads are routed by their Round 1 barcode to the reference they belong to
+*before* alignment, so nothing is mapped against the wrong genome and then
+filtered afterwards. Reads with no genome assignment are counted as
+`undetermined` in `statistics/genome_split/` and not aligned — a distinct
+category from a demultiplexing failure.
+
+Naming more than one reference is what turns the split on — there is no
+separate flag. Each genome keeps its own GTF and blacklist. See the
+[Parameter reference](modules/parameters.md#input-and-output) for the other forms `genomes`
+accepts.
+
+## Barnyard wells and xenografts: several genomes in one well
+
+A well whose cells come from more than one species lists its genomes with
+`;` in `Sample to genome` (or `Well to genome`): `hg38;mm10`. Its reads cannot
+be routed by barcode, so they are aligned once to a hybrid of both references
+(contigs named `hg38|chr1`, `mm10|chr1`, built and cached as
+`<reference_dir>/hg38+mm10/index/` on first use; for hg38 + mm10 that is about
+twice a single index). Each fragment then goes to the genome it aligned to,
+with its own contig names, and is tagged, merged and counted with that
+genome's other reads, so everything after alignment is unchanged.
+
+Every barcode of those wells gets a species call from its confidently aligned
+fragments (MAPQ >= `mapq_threshold`): the genome holding at least
+`barnyard_min_fraction` (0.9) of them, otherwise `mixed` (two cells of
+different species shared the barcode) or, below `barnyard_min_fragments`,
+`uncertain`. A barcode is kept only in its own genome's matrices, a mixed one
+in none. The h5mu of each genome stays separate and carries the call in `obs`
+(`species_call`, `species_fraction`, `species_confidence` and fragments per
+genome); merging genomes is left to the analysis.
+
+- **One sample, two genomes** (a xenograft, a co-culture named once):
+  `Well to sample` says `PDX1`, `Sample to genome` says `PDX1` → `hg38;mm10`.
+  Human cells are `PDX1` in the hg38 matrices, mouse cells `PDX1` in mm10.
+- **One sample per genome** (cells of two lines sorted into one well):
+  `Well to sample` says `HEK;NIH3T3`, and the genomes pair with the samples in
+  order, `hg38;mm10` — given in the table for that exact text, or by listing
+  `HEK` → `hg38` and `NIH3T3` → `mm10` on rows of their own. A cell called
+  hg38 is then `HEK`, one called mm10 `NIH3T3`.
+
+Outputs: `statistics/barnyard/<library>__gDNA__hg38+mm10.species.tsv.gz` (every
+barcode: call, fraction, confidence, fragments per genome, and the cell id it
+has in each genome's matrices), `.species_epitopes.tsv.gz` (the same per
+epitope, in ligation events), `.barnyard.yaml` (cells per call, the mixed
+rate, and the doublet rate it implies, mixed / 2pq) and `.species_split.yaml`
+(how the alignment was divided: chimeric pairs, records dropped). cDNA of
+barnyard wells is not aligned yet.
+
+## Nextflow directly
+
+`epidex run` builds an ordinary `nextflow run` command, and `--dry-run` prints
+it. The pipeline can be started without the launcher too:
+
+```bash
+nextflow run <pipeline_dir> \
+    -profile slurm,apptainer \
+    --config /data/EXP001/EXP001_config.xlsx \
+    --input  /data/EXP001 \
+    --outdir /data/EXP001/results \
+    --reference_dir /refs --genomes hg38
+```
+
+- `--site_config FILE` loads a machine's settings from a config file instead
+  of a Site sheet: the reference directory, Slurm queue and resource ceilings.
+  Start from `conf/site.config.template`.
+- A single reference can be given by path: `--fasta /refs/GRCh38.fa.gz
+  --gtf /refs/GRCh38.116.gtf.gz`. It is then named `genome` in output paths.
+- The execution trace, report and timeline go to `<outdir>/pipeline_info/`;
+  `--trace false`, `--report false` or `--timeline false` switches one off.
+
+## Deploying to a new cluster
+
+1. **Copy the pipeline** (a `git clone`), the references and the data. Nothing
+   ties the three to each other's location, and workbooks contain no absolute
+   paths.
+2. **Build the image on the cluster**, not on a laptop: a Mac builds arm64 and
+   a cluster is x86_64. See [Building the image](container.md).
+3. **Fill in a Site sheet** once (`profile`, `reference_dir`, perhaps
+   `slurm_queue`, `max_time`) and copy it into each workbook, or write a
+   `--site_config` file.
+4. **Start small**: one of your libraries at low depth, or a test profile,
+   before a full run.
+
+References and data can be anywhere on shared storage: the apptainer and
+singularity profiles bind the top-level directory of every path the run
+names (input, output, references, image), with symlinks resolved first.
+Add `container_binds` on the Site sheet for anything else. Details are in
+[Building the image](container.md#files-outside-the-project-directory-are-not-found-inside-the-container).
+
+A local `.sif` is used in place, so no container cache and no
+`APPTAINER_TMPDIR` are needed to run. Both matter only when the image is
+pulled from a registry, see
+["no space left on device"](container.md#no-space-left-on-device-when-jobs-start).
+
+## Offline operation
+
+Once the image exists, a run needs no network access: no configs, references
+or test data are fetched. The only exception is the optional completion
+e-mail.

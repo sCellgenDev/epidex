@@ -1,0 +1,21 @@
+# Fill in the authors (and, once there is one, the DOI of the archived release
+# or the paper) before the first release. Validate with `cffconvert --validate`.
+cff-version: 1.2.0
+message: "If you use epidex, please cite it as below."
+title: "epidex: processing pipeline for ChromaPlex single-cell and bulk MAbID sequencing data"
+type: software
+version: 0.3.0
+authors:
+  - given-names: "Patrick"
+    name-particle: "van"
+    family-names: "Nierop y Sanchez"
+    affiliation: "sCellgen B.V."
+repository-code: "https://github.com/scellgendev/epidex"
+url: "https://scellgendev.github.io/epidex"
+keywords:
+  - MAbID
+  - single-cell
+  - chromatin
+  - epigenomics
+  - Nextflow
+license: MIT

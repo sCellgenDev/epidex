@@ -1,0 +1,186 @@
+#  ---------------------------------------------------------------------------
+#  epidex documentation site.
+#
+#  Built with MkDocs + Material. Three top-level tabs, set by the three
+#  top-level entries in `nav` below plus the `navigation.tabs` feature.
+#
+#  Build:   ./build.sh          (writes ./site, open site/index.html)
+#  Deploy:  .github/workflows/docs.yml builds and publishes it on every push to main
+#  Preview: ./serve.sh          (http://127.0.0.1:8000, live reload)
+#
+#  `use_directory_urls: false` is deliberate: it makes every internal link and
+#  asset resolve over file://, so the built site can be opened by
+#  double-clicking site/index.html with no web server. The one thing that still
+#  needs a server is the search box, which fetches search_index.json and is
+#  blocked by the browser's file:// origin policy -- use ./serve.sh for that.
+#  ---------------------------------------------------------------------------
+
+site_name: epidex
+site_description: ChromaPlex single-cell and bulk MAbID processing pipeline
+site_author: The epidex authors
+copyright: epidex is released under the MIT licence
+site_url: https://scellgendev.github.io/epidex/
+repo_url: https://github.com/scellgendev/epidex
+repo_name: epidex
+edit_uri: ""
+
+use_directory_urls: false
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/dna
+    repo: fontawesome/brands/git-alt
+  features:
+    - navigation.tabs          # the three sections become the top tab bar
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.indexes       # a section's index.md becomes its landing page
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link        # selecting "Linux" in one tab block selects it in all
+    - content.tooltips         # abbr tooltips get the styled Material hover card
+    - search.highlight
+    - search.suggest
+
+  #  Dark is the default: `slate` is listed first, so it is what loads before
+  #  anyone touches the toggle. The `media` keys let the OS preference win once
+  #  a visitor has expressed one.
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/weather-night
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to dark mode
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - abbr                       # *[DPM]: ... definitions become hover tooltips
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      permalink_title: Link to this section
+      toc_depth: 3
+  - pymdownx.betterem
+  - pymdownx.caret
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.smartsymbols
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true    # macOS / Linux / SLURM tab blocks
+  - pymdownx.tilde
+  #  Every page gets the shared abbreviation glossary appended, so a term only
+  #  has to be defined once and hovers everywhere.
+  #  base_path is the project directory, not docs/ -- which is also why
+  #  includes/ lives OUTSIDE docs/: a file inside docs_dir would be built as a
+  #  page of its own, and a page of raw `*[TERM]:` lines is not one.
+  - pymdownx.snippets:
+      base_path: ['.']
+      auto_append:
+        - includes/abbreviations.md
+      check_paths: true
+
+#  --strict only fails the build on WARNINGs, and a broken *anchor* is an INFO
+#  by default. Anchors are most of the cross-references here, so they are
+#  promoted -- a heading renamed without updating its inbound links should
+#  break the build, not log a line nobody reads.
+validation:
+  links:
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+plugins:
+  - search
+
+extra:
+  generator: false
+  social: []
+
+nav:
+  #  ---- Tab 1: Documentation ------------------------------------------------
+  - Documentation:
+      - Overview: index.md
+      - Workflow: workflow.md
+      - Getting started:
+          - Installation: installation.md
+          - Building the image: container.md
+          - Quick start: quickstart.md
+      - Running epidex:
+          - The configuration workbook: workbook.md
+          - Running epidex: running.md
+          - Examples: examples.md
+          - Configuration options: configuration.md
+      - Results:
+          - Outputs: outputs.md
+          - The QC report: report.md
+      - Help:
+          - Troubleshooting: troubleshooting.md
+          - Changes and legacy formats: changes.md
+          - Glossary: glossary.md
+          - Licence: licence.md
+
+  #  ---- Tab 2: Modules -----------------------------------------------------
+  - Modules:
+      - Index: modules/index.md
+      - Input preparation: modules/input.md
+      - Reference preparation: modules/reference.md
+      - Read processing: modules/reads.md
+      - Alignment: modules/alignment.md
+      - Tagging and merging: modules/tagging.md
+      - Splitting and matrices: modules/matrices.md
+      - Tracks and fragments: modules/tracks.md
+      - Statistics and bookkeeping: modules/statistics.md
+      - SAM tag reference: modules/tags.md
+      - Parameter reference: modules/parameters.md
+
+  #  ---- Tab 3: Developers ---------------------------------------------------
+  - Developers:
+      - Index: dev/index.md
+      - Architecture and conventions: dev/architecture.md
+      - Nextflow 26 and the config: dev/nextflow.md
+      - Resource sizing: dev/sizing.md
+      - Disk and intermediate cleanup: dev/disk.md
+      - Reference indexing: dev/indexing.md
+      - Chemistry and the cut site: dev/chemistry.md
+      - Demultiplexing and barcodes: dev/demux.md
+      - Counting and the two ligations: dev/counting.md
+      - The cis rescue: dev/rescue.md
+      - Performance measurements: dev/performance.md
+      - Design notes and measurements: dev/notes.md
+      - The QC report internals: dev/qc-internals.md
+      - Parallelism over the merged BAM: dev/parallelism.md
+      - Mappability: dev/mappability.md
+      - Container: dev/container.md
+      - SLURM: dev/slurm.md
+      - Traps and gotchas: dev/traps.md
+      - Open items: dev/open.md

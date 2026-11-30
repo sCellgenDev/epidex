@@ -1,0 +1,22 @@
+pysam==0.24.1
+numpy==2.2.6
+scipy==1.15.3
+pandas==2.3.3
+# Same version as the development environment, so image and tests run the
+# same code; requires pandas>=2.3.
+anndata==0.13.3.post0
+# A development revision, pinned to a commit: the released 0.3.1 mishandles
+# the per-epitope modality layout the pipeline builds.
+mudata @ git+https://github.com/scverse/mudata.git@6277f0e18e73726074127e1d7d9799f7f1cec5fa
+h5py==3.13.0
+pyyaml==6.0.2
+openpyxl==3.1.5
+pyBigWig==0.3.24
+# The fragment store is Parquet; about 70 MB in the image.
+pyarrow==18.1.0
+cutadapt==5.0
+# deepTools 4 computes coverage in Rust (a prebuilt manylinux wheel, so no
+# toolchain is needed) and has no plotly dependency.
+deeptools==4.0.0
+# The test suite runs inside the image (python -m pytest tests).
+pytest==9.1.1

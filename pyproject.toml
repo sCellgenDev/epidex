@@ -1,0 +1,81 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "epidex"
+version = "0.3.0"  # keep in step with manifest.version in nextflow.config
+description = "Python package of the epidex pipeline for ChromaPlex single-cell and bulk MAbID sequencing data"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Patrick van Nierop y Sanchez" }]
+keywords = ["MAbID", "single-cell", "chromatin", "epigenomics", "nextflow"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+# The image pins exact versions (containers/requirements.txt); these are the
+# packages the code imports.
+dependencies = [
+    "pysam",
+    "numpy",
+    "scipy",
+    "pandas",
+    "pyyaml",
+    "openpyxl",
+    "anndata",
+    "mudata",
+    "h5py",
+    "pyarrow",
+    "pyBigWig",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/scellgendev/epidex"
+Documentation = "https://scellgendev.github.io/epidex"
+Issues = "https://github.com/scellgendev/epidex/issues"
+
+[project.scripts]
+epidex = "epidex.launcher:main"
+epidex-demux = "epidex.demux:main"
+epidex-bamtags = "epidex.bam_tags_from_qname:main"
+epidex-samplesheet = "epidex.samplesheet:main"
+epidex-tag = "epidex.tagger:main"
+epidex-cisrescue = "epidex.cis_rescue:main"
+epidex-cutsites = "epidex.cut_sites:main"
+epidex-digest = "epidex.cut_sites:digest_main"
+epidex-mergestats = "epidex.merge_stats:main"
+epidex-collectstats = "epidex.collect_stats:main"
+epidex-splitgenome = "epidex.split_genome:main"
+epidex-split-species = "epidex.split_species:main"
+epidex-barnyard = "epidex.barnyard:main"
+epidex-split-epitope = "epidex.split_epitope:main"
+epidex-fragments = "epidex.fragments:main"
+epidex-fragment-store = "epidex.fragment_store:main"
+epidex-readstats = "epidex.readstats:main"
+epidex-profile = "epidex.profile:main"
+epidex-mappability = "epidex.mappability:main"
+epidex-tiles = "epidex.tiles:main"
+epidex-mudata = "epidex.tiles:mudata_main"
+epidex-depth = "epidex.library_depth:main"
+epidex-genes = "epidex.gene_matrix:main"
+epidex-cells = "epidex.cells:main"
+epidex-adapters = "epidex.adapter_scan:main"
+epidex-adapterinfo = "epidex.config:main"
+epidex-migrate-config = "epidex.migrate_config:main"
+epidex-loom-merge = "epidex.merged_loom:main"
+epidex-loom-rna = "epidex.merged_loom:rna_main"
+
+[tool.setuptools.packages.find]
+where = ["bin"]
+include = ["epidex*"]

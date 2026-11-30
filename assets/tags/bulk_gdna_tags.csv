@@ -1,0 +1,168 @@
+# epidex tag library -- bulk MAbID, genomic (gDNA).
+#
+# One file per kit and modality. The layout block below declares which kit the
+# file serves and how its reads are structured; the CSV body carries the tags.
+# Lives in the pipeline's assets directory, not inside the container image, so
+# it can be edited without a rebuild.
+#
+# Layout keys:
+#   KIT             matched against the workbook's Kit field. A
+#                   comma-separated list serves several kits.
+#   KIT_VERSION     the kit version this file serves, matched against the
+#                   workbook's Kit version field (v1 when either is empty).
+#   MODALITY        gDNA or cDNA.
+#   IS_SINGLE_CELL  1 enables per-cell outputs (fragment files, tile matrices).
+#   READ1 / READ2   tag order along each mate.
+#   SPACER          fixed-width gap that is never captured.
+#   LAXITY          how far the demultiplexer may look ahead for a tag.
+#
+# Columns:
+#   NAME            what the tag is called in BC, CB and every output. Round
+#                   tags are numbers: the round digit, then the tag's index
+#                   in that round in two digits -- Round 1 (TAG1) 101-196,
+#                   Round 2 (TAG2) 201-296, Round 3 (TAG3) 301-396 -- so a
+#                   name says which round it belongs to and a cell barcode
+#                   is the three names run together, Round 1 first
+#                   (196294339).
+#   LEGACY_NAME     the tag's name on the lab's oligo lists (Odd2Bo96,
+#                   Even2Bo94, NYBot39_Stg), also the name in BAMs and cell
+#                   tables of pipeline versions before 0.3.0. Not used by the
+#                   pipeline.
+#   NUM_MISMATCHES  an integer, or auto / auto:max:N to derive the tolerance
+#                   from how far apart the sequences in play actually are.
+#                   auto is (min_distance - 1) // 2, computed per sequence
+#                   length, and cannot produce an ambiguous call.
+#   WELL            plate position for TAG1 (Round 1) tags. Fixed across ChromaPlex
+#                   experiments; empty for bulk, which has no plate.
+#
+# DPMs are narrowed automatically to those named in the workbook's DPM-to-target
+# table, so unused antibodies need not be disabled here.
+#
+# Every tag here is in play; to take one out of circulation, delete its row.
+# DPMs are restricted to those named in the workbook's "DPM to target" sheet,
+# and categories not named in READ1/READ2 are dropped from the generated
+# configuration. A workbook with its own ENABLED column in "Adapter
+# configuration" is honoured.
+#@layout KIT = bulkMAbID, bulkMAbID_dev
+#@layout KIT_VERSION = v1
+#@layout MODALITY = gDNA
+#@layout IS_SINGLE_CELL = 0
+#@layout READ1 = DPM
+#@layout READ2 = TAG3|SPACER|LIGTAG|SPACER|DPM
+#@layout SPACER = 7
+#@layout LAXITY = 6
+#@layout TRIM_N_DPM_SUFFIX_BASES = 2
+CATEGORY,NAME,SEQUENCE,NUM_MISMATCHES,WELL,LEGACY_NAME
+LIGTAG,ConstantRC,TCATGTCTT,2,,
+TAG3,308,CGAAGTAGC,auto:max:2,,NYBot8_Stg
+TAG3,325,GCCGTTATC,auto:max:2,,NYBot25_Stg
+TAG3,344,AGGTCTTCG,auto:max:2,,NYBot44_Stg
+TAG3,348,TACGCTTGA,auto:max:2,,NYBot48_Stg
+TAG3,315,GTACGAATGG,auto:max:2,,NYBot15_Stg
+TAG3,328,CATCTAAGAC,auto:max:2,,NYBot28_Stg
+TAG3,334,GGCGGCAATA,auto:max:2,,NYBot34_Stg
+TAG3,343,TCCTGGTATC,auto:max:2,,NYBot43_Stg
+TAG3,374,TTGACATCACA,auto:max:2,,NYBot74_Stg
+TAG3,380,TCGAACATATG,auto:max:2,,NYBot80_Stg
+TAG3,383,TAGACCAGGGC,auto:max:2,,NYBot83_Stg
+TAG3,364,GGCGCCATACAG,auto:max:2,,NYBot64_Stg
+TAG3,359,CATTAGACTAGC,auto:max:2,,NYBot59_Stg
+TAG3,362,GTAGTCGTCCCA,auto:max:2,,NYBot62_Stg
+TAG3,390,AGATGAGCGTA,auto:max:2,,NYBot90_Stg
+TAG3,354,CGCTTCTAAGCA,auto:max:2,,NYBot54_Stg
+DPM,DPM6A1,TGGGTGTT,auto:max:2,,
+DPM,DPM6B1,TCGAGTCT,auto:max:2,,
+DPM,DPM6C1,GCAGATTG,auto:max:2,,
+DPM,DPM6D1,TCTATGCG,auto:max:2,,
+DPM,DPM6E1,GGACTTTC,auto:max:2,,
+DPM,DPM6F1,GCCGTGCC,auto:max:2,,
+DPM,DPM6G1,AGTGTTTA,auto:max:2,,
+DPM,DPM6H1,GACTGGCA,auto:max:2,,
+DPM,DPM6A2,TGACATGT,auto:max:2,,
+DPM,DPM6B2,CCCTTTAT,auto:max:2,,
+DPM,DPM6C2,TTGGTTGG,auto:max:2,,
+DPM,DPM6D2,ATAAGTAG,auto:max:2,,
+DPM,DPM6E2,CCTCTTGC,auto:max:2,,
+DPM,DPM6F2,AAGCTTAC,auto:max:2,,
+DPM,DPM6G2,GGCATTGA,auto:max:2,,
+DPM,DPM6H2,TGCCTGAA,auto:max:2,,
+DPM,DPM6A3,GCGCGGTT,auto:max:2,,
+DPM,DPM6B3,CAGCATCT,auto:max:2,,
+DPM,DPM6C3,TGCAATTG,auto:max:2,,
+DPM,DPM6D3,GGCCAGCG,auto:max:2,,
+DPM,DPM6E3,ATCCATTC,auto:max:2,,
+DPM,DPM6F3,AATCTGCC,auto:max:2,,
+DPM,DPM6G3,CCGATTTA,auto:max:2,,
+DPM,DPM6H3,CGGGGGCA,auto:max:2,,
+DPM,DPM6A4,CGCCGGGT,auto:max:2,,
+DPM,DPM6B4,AGGTCTAT,auto:max:2,,
+DPM,DPM6C4,GACGCTGG,auto:max:2,,
+DPM,DPM6D4,CATAATAG,auto:max:2,,
+DPM,DPM6E4,ATGTGGGC,auto:max:2,,
+DPM,DPM6F4,GCGACTAC,auto:max:2,,
+DPM,DPM6G4,GTACTGGA,auto:max:2,,
+DPM,DPM6H4,AAAGCGAA,auto:max:2,,
+DPM,DPM6A5,CTGTCGTT,auto:max:2,,
+DPM,DPM6B5,AGAAGGCT,auto:max:2,,
+DPM,DPM6C5,TTACAGTG,auto:max:2,,
+DPM,DPM6D5,CTGATCCG,auto:max:2,,
+DPM,DPM6E5,CCTAGGTC,auto:max:2,,
+DPM,DPM6F5,CTACCGCC,auto:max:2,,
+DPM,DPM6G5,TACGGTTA,auto:max:2,,
+DPM,DPM6H5,TTTGCGCA,auto:max:2,,
+DPM,DPM6A6,GAAGAGGT,auto:max:2,,
+DPM,DPM6B6,GGTTTGAT,auto:max:2,,
+DPM,DPM6C6,ACGAATGG,auto:max:2,,
+DPM,DPM6D6,GTTGGGAG,auto:max:2,,
+DPM,DPM6E6,TCGCCGGC,auto:max:2,,
+DPM,DPM6F6,CCTTCCAC,auto:max:2,,
+DPM,DPM6G6,CCCGCGGA,auto:max:2,,
+DPM,DPM6H6,GCTAAGAA,auto:max:2,,
+DPM,DPM6A7,AAGAAGTT,auto:max:2,,
+DPM,DPM6B7,GAACTCCT,auto:max:2,,
+DPM,DPM6C7,GTCTTCTG,auto:max:2,,
+DPM,DPM6D7,TGGCCCCG,auto:max:2,,
+DPM,DPM6E7,TTGAGCTC,auto:max:2,,
+DPM,DPM6F7,TGTTAGCC,auto:max:2,,
+DPM,DPM6G7,AAACGCTA,auto:max:2,,
+DPM,DPM6H7,CCCCGCCA,auto:max:2,,
+DPM,DPM6A8,TTCAAGGT,auto:max:2,,
+DPM,DPM6B8,CTTCTCAT,auto:max:2,,
+DPM,DPM6C8,GCATCGGG,auto:max:2,,
+DPM,DPM6D8,TACTCGAG,auto:max:2,,
+DPM,DPM6E8,CACTAGGC,auto:max:2,,
+DPM,DPM6F8,TAACACAC,auto:max:2,,
+DPM,DPM6G8,CGATTCGA,auto:max:2,,
+DPM,DPM6H8,GGGCGCAA,auto:max:2,,
+DPM,DPM6A9,TCCCTCTT,auto:max:2,,
+DPM,DPM6B9,ACTTGCCT,auto:max:2,,
+DPM,DPM6C9,AGCGCCTG,auto:max:2,,
+DPM,DPM6D9,ACGTTACG,auto:max:2,,
+DPM,DPM6E9,GACAACTC,auto:max:2,,
+DPM,DPM6F9,ATAGTCCC,auto:max:2,,
+DPM,DPM6G9,ACCAGATA,auto:max:2,,
+DPM,DPM6H9,AGTACCCA,auto:max:2,,
+DPM,DPM6A10,TATGCCGT,auto:max:2,,
+DPM,DPM6B10,TGATGCAT,auto:max:2,,
+DPM,DPM6C10,TAAAGAGG,auto:max:2,,
+DPM,DPM6D10,ACGGGCAG,auto:max:2,,
+DPM,DPM6E10,TGTATCGC,auto:max:2,,
+DPM,DPM6F10,CAAATAAC,auto:max:2,,
+DPM,DPM6G10,TTTCGCGA,auto:max:2,,
+DPM,DPM6H10,TCAACCAA,auto:max:2,,
+DPM,DPM6A11,GTATGATT,auto:max:2,,
+DPM,DPM6B11,AACCCACT,auto:max:2,,
+DPM,DPM6C11,CATTTATG,auto:max:2,,
+DPM,DPM6D11,CGCTCACG,auto:max:2,,
+DPM,DPM6E11,TGTCGATC,auto:max:2,,
+DPM,DPM6F11,GGATCCCC,auto:max:2,,
+DPM,DPM6G11,GAAACATA,auto:max:2,,
+DPM,DPM6H11,TCACAACA,auto:max:2,,
+DPM,DPM6A12,ATTATAGT,auto:max:2,,
+DPM,DPM6B12,CGAGCAAT,auto:max:2,,
+DPM,DPM6C12,GTGCCAGG,auto:max:2,,
+DPM,DPM6D12,GAGTACAG,auto:max:2,,
+DPM,DPM6E12,GAGGGAGC,auto:max:2,,
+DPM,DPM6F12,TCCAAAAC,auto:max:2,,
+DPM,DPM6G12,AATTAAGA,auto:max:2,,
+DPM,DPM6H12,ATGAACAA,auto:max:2,,

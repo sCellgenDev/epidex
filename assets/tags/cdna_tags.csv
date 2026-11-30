@@ -1,0 +1,369 @@
+# epidex tag library -- ChromaPlex-Tx, transcriptome (cDNA).
+#
+# One file per kit and modality. The layout block below declares which kit the
+# file serves and how its reads are structured; the CSV body carries the tags.
+# Lives in the pipeline's assets directory, not inside the container image, so
+# it can be edited without a rebuild.
+#
+# Layout keys:
+#   KIT             matched against the workbook's Kit field. A
+#                   comma-separated list serves several kits, which is
+#                   how one gDNA set backs both ChromaPlex and
+#                   ChromaPlex-Tx.
+#   KIT_VERSION     the kit version this file serves, matched against the
+#                   workbook's Kit version field (v1 when either is empty).
+#   MODALITY        gDNA or cDNA.
+#   IS_SINGLE_CELL  1 enables per-cell outputs (fragment files, tile matrices).
+#   READ1 / READ2   the read structure, in order along that mate. Tag
+#                   categories are captured into the barcode; the tokens below
+#                   are structure only and take no slot in it.
+#   SPACER          fixed-width gap that is never captured.
+#   LAXITY          how far the demultiplexer may look ahead for a tag.
+#
+# The cDNA construct does not end at the barcode triplet. After TAG1 comes the
+# molecular identifier and its two flanks, so the whole of R2 is:
+#
+#   TAG3 | SPACER | TAG2 | SPACER | TAG1 | BEFORE_UMI_SEQUENCE | UMI | RPM
+#
+# and R2 carries no genomic sequence at all -- it is the construct end to end,
+# then polyT, which is why cdna_read_mode is 'r1'. Naming those three tokens in
+# READ2 is what makes a computed adapter length cover the whole construct
+# (BEFORE_UMI_SEQUENCE + UMI + RPM is 38 bases on this kit).
+#
+#   BEFORE_UMI_SEQUENCE  the fixed sequence immediately 5' of the UMI.
+#   UMI                  UMI_LENGTH bases, read off the read rather than
+#                        matched against a list of tags.
+#   RPM                  the RNA primer marker, the cDNA counterpart of the
+#                        DPM, immediately 3' of the UMI. AFTER_UMI_SEQUENCE is
+#                        accepted as another name for it.
+#                        Its reverse complement is what R1 reads into on a short
+#                        insert, which is what cutadapt trims there.
+#
+# Columns:
+#   NAME            what the tag is called in BC, CB and every output. Round
+#                   tags are numbers: the round digit, then the tag's index
+#                   in that round in two digits -- Round 1 (TAG1) 101-196,
+#                   Round 2 (TAG2) 201-296, Round 3 (TAG3) 301-396 -- so a
+#                   name says which round it belongs to and a cell barcode
+#                   is the three names run together, Round 1 first
+#                   (196294339).
+#   LEGACY_NAME     the tag's name on the lab's oligo lists (Odd2Bo96,
+#                   Even2Bo94, NYBot39_Stg), also the name in BAMs and cell
+#                   tables of pipeline versions before 0.3.0. Not used by the
+#                   pipeline.
+#   NUM_MISMATCHES  an integer, or auto / auto:max:N to derive the tolerance
+#                   from how far apart the sequences in play actually are.
+#                   auto is (min_distance - 1) // 2, computed per sequence
+#                   length, and cannot produce an ambiguous call.
+#   WELL            plate position of the TAG1 (Round 1) tags. Fixed across
+#                   ChromaPlex experiments; empty for bulk, which has
+#                   no plate.
+#
+# DPMs are narrowed automatically to those named in the workbook's DPM-to-target
+# table, so unused antibodies need not be disabled here.
+#
+# Every tag here is in play; to take one out of circulation, delete its row.
+# DPMs are restricted to those named in the workbook's "DPM to target" sheet,
+# and categories not named in READ1/READ2 are dropped from the generated
+# configuration. A workbook with its own ENABLED column in "Adapter
+# configuration" is honoured.
+#@layout KIT = ChromaPlex-Tx
+#@layout KIT_VERSION = v1
+#@layout MODALITY = cDNA
+#@layout IS_SINGLE_CELL = 1
+#@layout READ2 = TAG3|SPACER|TAG2|SPACER|TAG1|BEFORE_UMI_SEQUENCE|UMI|RPM
+#@layout SPACER = 7
+#@layout LAXITY = 6
+#@layout UMI_LENGTH = 10
+#@layout BEFORE_UMI_SEQUENCE = GTTTGACTTG
+#@layout RPM = CTGACGCTAAGTGCTGAT
+#@layout UMI_FLANK_MISMATCHES = 1
+CATEGORY,NAME,SEQUENCE,NUM_MISMATCHES,WELL,LEGACY_NAME
+TAG3,301,TATTATGGT,auto:max:2,,NYBot1_Stg
+TAG3,302,TAGCTACCTT,auto:max:2,,NYBot2_Stg
+TAG3,303,ATTGTTCAT,auto:max:2,,NYBot3_Stg
+TAG3,304,CCACCGAAT,auto:max:2,,NYBot4_Stg
+TAG3,305,CATCAGTTGT,auto:max:2,,NYBot5_Stg
+TAG3,306,CCTTGAGAG,auto:max:2,,NYBot6_Stg
+TAG3,307,ATCAGGAAGT,auto:max:2,,NYBot7_Stg
+TAG3,308,CGAAGTAGC,auto:max:2,,NYBot8_Stg
+TAG3,309,TTAACCGACT,auto:max:2,,NYBot9_Stg
+TAG3,310,GTTCATACAT,auto:max:2,,NYBot10_Stg
+TAG3,311,GACGAAGAA,auto:max:2,,NYBot11_Stg
+TAG3,312,TGCCTCTGTG,auto:max:2,,NYBot12_Stg
+TAG3,313,GAGATGGAT,auto:max:2,,NYBot13_Stg
+TAG3,314,ACCATAGTG,auto:max:2,,NYBot14_Stg
+TAG3,315,GTACGAATGG,auto:max:2,,NYBot15_Stg
+TAG3,316,AAGGAGACG,auto:max:2,,NYBot16_Stg
+TAG3,317,CCATTAACC,auto:max:2,,NYBot17_Stg
+TAG3,318,TCTCCTTACG,auto:max:2,,NYBot18_Stg
+TAG3,319,ATCTCACCA,auto:max:2,,NYBot19_Stg
+TAG3,320,CGTAACTAAG,auto:max:2,,NYBot20_Stg
+TAG3,321,AGACTGGCTC,auto:max:2,,NYBot21_Stg
+TAG3,322,AATACCACTC,auto:max:2,,NYBot22_Stg
+TAG3,323,CTGCATTAT,auto:max:2,,NYBot23_Stg
+TAG3,324,TTGTAGCTG,auto:max:2,,NYBot24_Stg
+TAG3,325,GCCGTTATC,auto:max:2,,NYBot25_Stg
+TAG3,326,GAATACAACC,auto:max:2,,NYBot26_Stg
+TAG3,327,AGGAGAATAC,auto:max:2,,NYBot27_Stg
+TAG3,328,CATCTAAGAC,auto:max:2,,NYBot28_Stg
+TAG3,329,TCAATACAA,auto:max:2,,NYBot29_Stg
+TAG3,330,CGATAAGTTA,auto:max:2,,NYBot30_Stg
+TAG3,331,TTGACAAGT,auto:max:2,,NYBot31_Stg
+TAG3,332,TGTAGTTCTA,auto:max:2,,NYBot32_Stg
+TAG3,333,GCCTATCCT,auto:max:2,,NYBot33_Stg
+TAG3,334,GGCGGCAATA,auto:max:2,,NYBot34_Stg
+TAG3,335,TTACGGCCAA,auto:max:2,,NYBot35_Stg
+TAG3,336,GGAATCCTCA,auto:max:2,,NYBot36_Stg
+TAG3,337,CTCATGTTAA,auto:max:2,,NYBot37_Stg
+TAG3,338,GATTGATTA,auto:max:2,,NYBot38_Stg
+TAG3,339,ATATACTGA,auto:max:2,,NYBot39_Stg
+TAG3,340,CGCTCCTTC,auto:max:2,,NYBot40_Stg
+TAG3,341,AGTACGCGAT,auto:max:2,,NYBot41_Stg
+TAG3,342,CACGGATCTG,auto:max:2,,NYBot42_Stg
+TAG3,343,TCCTGGTATC,auto:max:2,,NYBot43_Stg
+TAG3,344,AGGTCTTCG,auto:max:2,,NYBot44_Stg
+TAG3,345,TTCCAAGGCC,auto:max:2,,NYBot45_Stg
+TAG3,346,GTAGCATCC,auto:max:2,,NYBot46_Stg
+TAG3,347,CCTACGGCC,auto:max:2,,NYBot47_Stg
+TAG3,348,TACGCTTGA,auto:max:2,,NYBot48_Stg
+TAG3,349,CTTGGCGACCAT,auto:max:2,,NYBot49_Stg
+TAG3,350,CTTAAACCGGCA,auto:max:2,,NYBot50_Stg
+TAG3,351,CTCTGTTGTTGC,auto:max:2,,NYBot51_Stg
+TAG3,352,CTCTGTTGTTTG,auto:max:2,,NYBot52_Stg
+TAG3,353,CGTTTCACATAT,auto:max:2,,NYBot53_Stg
+TAG3,354,CGCTTCTAAGCA,auto:max:2,,NYBot54_Stg
+TAG3,355,CCGACTGCTAGC,auto:max:2,,NYBot55_Stg
+TAG3,356,CATCCAGTCATG,auto:max:2,,NYBot56_Stg
+TAG3,357,CAGCTCCGAAGT,auto:max:2,,NYBot57_Stg
+TAG3,358,CAACAACGTTAA,auto:max:2,,NYBot58_Stg
+TAG3,359,CATTAGACTAGC,auto:max:2,,NYBot59_Stg
+TAG3,360,CCAGCACTTGCG,auto:max:2,,NYBot60_Stg
+TAG3,361,GTGATGTACGTT,auto:max:2,,NYBot61_Stg
+TAG3,362,GTAGTCGTCCCA,auto:max:2,,NYBot62_Stg
+TAG3,363,GGTCCAACTCGC,auto:max:2,,NYBot63_Stg
+TAG3,364,GGCGCCATACAG,auto:max:2,,NYBot64_Stg
+TAG3,365,GGAGAGCACCCT,auto:max:2,,NYBot65_Stg
+TAG3,366,GCTCTGCAATGA,auto:max:2,,NYBot66_Stg
+TAG3,367,GCGAACGTTTCC,auto:max:2,,NYBot67_Stg
+TAG3,368,GCATCGAGTCGG,auto:max:2,,NYBot68_Stg
+TAG3,369,GATGACGTAGAT,auto:max:2,,NYBot69_Stg
+TAG3,370,GAGCAGAACATA,auto:max:2,,NYBot70_Stg
+TAG3,371,GACACCCCGTGC,auto:max:2,,NYBot71_Stg
+TAG3,372,GTTGTTCGACCG,auto:max:2,,NYBot72_Stg
+TAG3,373,TTTATATGTGT,auto:max:2,,NYBot73_Stg
+TAG3,374,TTGACATCACA,auto:max:2,,NYBot74_Stg
+TAG3,375,TTATCCCCCAC,auto:max:2,,NYBot75_Stg
+TAG3,376,TGTGACCAGTG,auto:max:2,,NYBot76_Stg
+TAG3,377,TGGATGCTCCT,auto:max:2,,NYBot77_Stg
+TAG3,378,TGAGTAATTAA,auto:max:2,,NYBot78_Stg
+TAG3,379,TCTCATATTGG,auto:max:2,,NYBot79_Stg
+TAG3,380,TCGAACATATG,auto:max:2,,NYBot80_Stg
+TAG3,381,TCATACTACAT,auto:max:2,,NYBot81_Stg
+TAG3,382,TATCGACGTCA,auto:max:2,,NYBot82_Stg
+TAG3,383,TAGACCAGGGC,auto:max:2,,NYBot83_Stg
+TAG3,384,TAATGTGGATG,auto:max:2,,NYBot84_Stg
+TAG3,385,ATTAGTATGTT,auto:max:2,,NYBot85_Stg
+TAG3,386,ATCCTATCCAA,auto:max:2,,NYBot86_Stg
+TAG3,387,ATTACACGCCC,auto:max:2,,NYBot87_Stg
+TAG3,388,AGTTGAAATAG,auto:max:2,,NYBot88_Stg
+TAG3,389,AGGCCCTTTGT,auto:max:2,,NYBot89_Stg
+TAG3,390,AGATGAGCGTA,auto:max:2,,NYBot90_Stg
+TAG3,391,ACTCTTCTTCC,auto:max:2,,NYBot91_Stg
+TAG3,392,ACCATTATTGG,auto:max:2,,NYBot92_Stg
+TAG3,393,ACAGACTCAGT,auto:max:2,,NYBot93_Stg
+TAG3,394,AATTGTCTGTA,auto:max:2,,NYBot94_Stg
+TAG3,395,AAGGCCTCACC,auto:max:2,,NYBot95_Stg
+TAG3,396,AACGAACAGAG,auto:max:2,,NYBot96_Stg
+TAG1,101,TTCGTGGAATCTAGC,auto:max:2,A1,Odd2Bo1
+TAG1,105,CCTCTAACTAAGGAT,auto:max:2,A5,Odd2Bo5
+TAG1,102,CCTACAGAAGTATCT,auto:max:2,A2,Odd2Bo2
+TAG1,106,GTGTCAAGCACCGCT,auto:max:2,A6,Odd2Bo6
+TAG1,103,GTATTACTCATAGGC,auto:max:2,A3,Odd2Bo3
+TAG1,107,ACCGCAATATAATTG,auto:max:2,A7,Odd2Bo7
+TAG1,104,GACAAGCCACCTTAT,auto:max:2,A4,Odd2Bo4
+TAG1,108,CTGTGTCTGTCACCT,auto:max:2,A8,Odd2Bo8
+TAG1,109,CCTGTGCGTTAGAGT,auto:max:2,A9,Odd2Bo9
+TAG1,113,ATCAATCGCAGCGGT,auto:max:2,B1,Odd2Bo13
+TAG1,110,TCGGCAACAGACCAT,auto:max:2,A10,Odd2Bo10
+TAG1,114,CTAGGTCGAATGCCT,auto:max:2,B2,Odd2Bo14
+TAG1,111,CGGTCACGCCTGAGC,auto:max:2,A11,Odd2Bo11
+TAG1,115,ATCAATGAACGAGGC,auto:max:2,B3,Odd2Bo15
+TAG1,112,GCCGTGCCTCTAACT,auto:max:2,A12,Odd2Bo12
+TAG1,116,TGGCTAGGTTGTGTG,auto:max:2,B4,Odd2Bo16
+TAG1,117,ACTAGAGGTGTCCGT,auto:max:2,B5,Odd2Bo17
+TAG1,121,GCCATGCAGTTACGC,auto:max:2,B9,Odd2Bo21
+TAG1,118,GTGCTATAATCTTGT,auto:max:2,B6,Odd2Bo18
+TAG1,122,AGTTCGTCACCGTGT,auto:max:2,B10,Odd2Bo22
+TAG1,119,TCGAGTGGAGCAATT,auto:max:2,B7,Odd2Bo19
+TAG1,123,GCGTCATCGGACTCT,auto:max:2,B11,Odd2Bo23
+TAG1,120,GGTTGCTTGCATTGT,auto:max:2,B8,Odd2Bo20
+TAG1,124,CGGTTCGTTAGGCGT,auto:max:2,B12,Odd2Bo24
+TAG1,125,TACTCGGTTAGTCCT,auto:max:2,C1,Odd2Bo25
+TAG1,129,TGCCTACGACGTAGC,auto:max:2,C5,Odd2Bo29
+TAG1,126,GTAGAACGCTAGGTT,auto:max:2,C2,Odd2Bo26
+TAG1,130,GTCACACGTTGAACT,auto:max:2,C6,Odd2Bo30
+TAG1,127,CCGCCTAGTGAGGCT,auto:max:2,C3,Odd2Bo27
+TAG1,131,AGGACGCAGTGAGAT,auto:max:2,C7,Odd2Bo31
+TAG1,128,AGCAACGTCCTATTG,auto:max:2,C4,Odd2Bo28
+TAG1,132,ATACGGCACCTACTT,auto:max:2,C8,Odd2Bo32
+TAG1,133,TCGTTCTCATTCTGT,auto:max:2,C9,Odd2Bo33
+TAG1,137,ACAATCACCGTGTAT,auto:max:2,D1,Odd2Bo37
+TAG1,134,ATCATACCACGCCGC,auto:max:2,C10,Odd2Bo34
+TAG1,138,ATACTCTGGTGCCAT,auto:max:2,D2,Odd2Bo38
+TAG1,135,TGATGTGATAAGGCT,auto:max:2,C11,Odd2Bo35
+TAG1,139,TTGAACACTTCCGTT,auto:max:2,D3,Odd2Bo39
+TAG1,136,GGTTGCAGCCTCCGC,auto:max:2,C12,Odd2Bo36
+TAG1,140,CACACGTCGAGCGAT,auto:max:2,D4,Odd2Bo40
+TAG1,141,ACGCCGATAAGGACT,auto:max:2,D5,Odd2Bo41
+TAG1,145,GCTCTTCATAAGCCT,auto:max:2,D9,Odd2Bo45
+TAG1,142,TCCTGGACAGTGAGC,auto:max:2,D6,Odd2Bo42
+TAG1,146,GTCACCAAGAGACGC,auto:max:2,D10,Odd2Bo46
+TAG1,143,TTCTTGTCTTGGAGC,auto:max:2,D7,Odd2Bo43
+TAG1,147,TGTGTAGGAGCAAGT,auto:max:2,D11,Odd2Bo47
+TAG1,144,GTTCATTACGTCAGT,auto:max:2,D8,Odd2Bo44
+TAG1,148,CTCAATCTGGATCGC,auto:max:2,D12,Odd2Bo48
+TAG1,149,CTGGAAGCCTCTAGC,auto:max:2,E1,Odd2Bo49
+TAG1,153,GAATATAGGCACTTG,auto:max:2,E5,Odd2Bo53
+TAG1,150,GTTCTCCTTAGAGAT,auto:max:2,E2,Odd2Bo50
+TAG1,154,CCTTCCGCCTCGTAT,auto:max:2,E6,Odd2Bo54
+TAG1,151,TCAAGGTGTCCGAGT,auto:max:2,E3,Odd2Bo51
+TAG1,155,TTGCTTAACGGATTG,auto:max:2,E7,Odd2Bo55
+TAG1,152,TATGAATATGTGGCT,auto:max:2,E4,Odd2Bo52
+TAG1,156,TTCCAACACACGGAT,auto:max:2,E8,Odd2Bo56
+TAG1,157,CGTGAGGATCAACGC,auto:max:2,E9,Odd2Bo57
+TAG1,161,TATCTGTGAGCCGAT,auto:max:2,F1,Odd2Bo61
+TAG1,158,CGTTCCATGCTATCT,auto:max:2,E10,Odd2Bo58
+TAG1,162,AGACAGACGGTCTAT,auto:max:2,F2,Odd2Bo62
+TAG1,159,TCTCTTGCATCACGC,auto:max:2,E11,Odd2Bo59
+TAG1,163,TATCGCACTCATTGT,auto:max:2,F3,Odd2Bo63
+TAG1,160,TCACTCGGTGCGACT,auto:max:2,E12,Odd2Bo60
+TAG1,164,CTACATCTGTCGAGT,auto:max:2,F4,Odd2Bo64
+TAG1,165,GATACCGTAGCAGAT,auto:max:2,F5,Odd2Bo65
+TAG1,169,AATTGAATACACCGT,auto:max:2,F9,Odd2Bo69
+TAG1,166,GATAGCACCGTTCAT,auto:max:2,F6,Odd2Bo66
+TAG1,170,GCCATTCCACTTAGC,auto:max:2,F10,Odd2Bo70
+TAG1,167,TGAGTGCCGCAGACT,auto:max:2,F7,Odd2Bo67
+TAG1,171,CTCCAGTGTCGTCGC,auto:max:2,F11,Odd2Bo71
+TAG1,168,CCTAGTAGAAGACGT,auto:max:2,F8,Odd2Bo68
+TAG1,172,GAGTGCGTGTTAGCT,auto:max:2,F12,Odd2Bo72
+TAG1,173,TCTAACACACAGCCT,auto:max:2,G1,Odd2Bo73
+TAG1,177,ATATCTCGAATAGGC,auto:max:2,G5,Odd2Bo77
+TAG1,174,ACCAAGCACCAGACT,auto:max:2,G2,Odd2Bo74
+TAG1,178,ACGAACTCCATGCGT,auto:max:2,G6,Odd2Bo78
+TAG1,175,CTATTGCATCTTCAT,auto:max:2,G3,Odd2Bo75
+TAG1,179,TCCGATGGACGCCGT,auto:max:2,G7,Odd2Bo79
+TAG1,176,TGCTAACCTACACAT,auto:max:2,G4,Odd2Bo76
+TAG1,180,AACGAGGTCAGTCGC,auto:max:2,G8,Odd2Bo80
+TAG1,181,AGTGGCACTTCACCT,auto:max:2,G9,Odd2Bo81
+TAG1,185,GGCAACGGCTCATGT,auto:max:2,H1,Odd2Bo85
+TAG1,182,CCTTCCTATGCTACT,auto:max:2,G10,Odd2Bo82
+TAG1,186,GGCAAGACTGCCTAT,auto:max:2,H2,Odd2Bo86
+TAG1,183,TCGAGGATAGCCTGT,auto:max:2,G11,Odd2Bo83
+TAG1,187,AACGCAGGATACTAT,auto:max:2,H3,Odd2Bo87
+TAG1,184,CTCAGGAAGGCTGAT,auto:max:2,G12,Odd2Bo84
+TAG1,188,CTCTTGGAGGTATCT,auto:max:2,H4,Odd2Bo88
+TAG1,189,GAAGTGGTTCGGTCT,auto:max:2,H5,Odd2Bo89
+TAG1,193,GAGAGGATGAATGCT,auto:max:2,H9,Odd2Bo93
+TAG1,190,TAACGCTGTGAAGGC,auto:max:2,H6,Odd2Bo90
+TAG1,194,AGACTCAATTAGGCT,auto:max:2,H10,Odd2Bo94
+TAG1,191,TCCGAGATGATGTGT,auto:max:2,H7,Odd2Bo91
+TAG1,195,CGTGTCATCGCTAGT,auto:max:2,H11,Odd2Bo95
+TAG1,192,GCTGACATAAGACCT,auto:max:2,H8,Odd2Bo92
+TAG1,196,GAAGCCTCGGATTGT,auto:max:2,H12,Odd2Bo96
+TAG2,201,ATACTGCGGCTGACG,auto:max:2,,Even2Bo1
+TAG2,205,CTAGGTGGCGGTCTG,auto:max:2,,Even2Bo5
+TAG2,202,GTGACATTAAGGTTG,auto:max:2,,Even2Bo2
+TAG2,206,TATCAATGATGGTGC,auto:max:2,,Even2Bo6
+TAG2,203,CCTCACGTCTAGGCG,auto:max:2,,Even2Bo3
+TAG2,207,ATTCCTCTGCGATGC,auto:max:2,,Even2Bo7
+TAG2,204,GATTACGTTCCACGG,auto:max:2,,Even2Bo4
+TAG2,208,GTAGCTTACGTCATC,auto:max:2,,Even2Bo8
+TAG2,209,GTAGGTTCTGGAATC,auto:max:2,,Even2Bo9
+TAG2,213,AATCACGAGTTCGTC,auto:max:2,,Even2Bo13
+TAG2,210,CAAGCTAGACGGTTC,auto:max:2,,Even2Bo10
+TAG2,214,TAACCATATTGCCGT,auto:max:2,,Even2Bo14
+TAG2,211,AGTCCTGCCACTACG,auto:max:2,,Even2Bo11
+TAG2,215,GAGGATTGGAGAATC,auto:max:2,,Even2Bo15
+TAG2,212,CCAACAAGATAGTGC,auto:max:2,,Even2Bo12
+TAG2,216,AATGCGTGTGTTCGG,auto:max:2,,Even2Bo16
+TAG2,217,TGCCGTGACTCCATC,auto:max:2,,Even2Bo17
+TAG2,221,CCTTCGTTAAGGCTG,auto:max:2,,Even2Bo21
+TAG2,218,AGAAGTGCTCCAGGT,auto:max:2,,Even2Bo18
+TAG2,222,CGGAGGATCTAGTGG,auto:max:2,,Even2Bo22
+TAG2,219,GCTGAGCTGGTCTAG,auto:max:2,,Even2Bo19
+TAG2,223,GCTTCATTAACTAGG,auto:max:2,,Even2Bo23
+TAG2,220,GATTAGTGCGAGAGG,auto:max:2,,Even2Bo20
+TAG2,224,ACGCTCTATACACCG,auto:max:2,,Even2Bo24
+TAG2,225,GTAGTCCAGGTCGTC,auto:max:2,,Even2Bo25
+TAG2,229,GACGACTGACTAGGT,auto:max:2,,Even2Bo29
+TAG2,226,GCATAGGACAGGCAG,auto:max:2,,Even2Bo26
+TAG2,230,TCGCACCACAACCAT,auto:max:2,,Even2Bo30
+TAG2,227,ACTCAAGCACCTCTC,auto:max:2,,Even2Bo27
+TAG2,231,GGTCGCATGATAAGG,auto:max:2,,Even2Bo31
+TAG2,228,GTATCGTATAGGTCG,auto:max:2,,Even2Bo28
+TAG2,232,CGCTTGGCTAATAGG,auto:max:2,,Even2Bo32
+TAG2,233,GAAGATCGCAATTAG,auto:max:2,,Even2Bo33
+TAG2,237,TCTACACCGCTGAAG,auto:max:2,,Even2Bo37
+TAG2,234,CGCTCCTAGATGTTC,auto:max:2,,Even2Bo34
+TAG2,238,TCCGTGGCTTACTGG,auto:max:2,,Even2Bo38
+TAG2,235,GACTACTGCTCACCG,auto:max:2,,Even2Bo35
+TAG2,239,GTGAAGTGACTGAGG,auto:max:2,,Even2Bo39
+TAG2,236,TAGATTGTTGCGTGC,auto:max:2,,Even2Bo36
+TAG2,240,CCGACATCCGCTGTG,auto:max:2,,Even2Bo40
+TAG2,241,TCAAGCCTTGCGGAG,auto:max:2,,Even2Bo41
+TAG2,245,CCTGCTTCCGTGATG,auto:max:2,,Even2Bo45
+TAG2,242,TTATTGCCACCAGTG,auto:max:2,,Even2Bo42
+TAG2,246,CACGTTCAACTGGCG,auto:max:2,,Even2Bo46
+TAG2,243,CCAGTTAGCAAGACG,auto:max:2,,Even2Bo43
+TAG2,247,GCTGGAACTCATAAG,auto:max:2,,Even2Bo47
+TAG2,244,TGCTCGTTGGTCCAG,auto:max:2,,Even2Bo44
+TAG2,248,AGTCTTCGGATACCG,auto:max:2,,Even2Bo48
+TAG2,249,TGGACCTCTAATTGC,auto:max:2,,Even2Bo49
+TAG2,253,CATCGACTCACCTTC,auto:max:2,,Even2Bo53
+TAG2,250,GCGGATTCTCAGTGG,auto:max:2,,Even2Bo50
+TAG2,254,GAACACGCACATGGC,auto:max:2,,Even2Bo54
+TAG2,251,GTTGCTGTGTGGATC,auto:max:2,,Even2Bo51
+TAG2,255,CCAGCAATCCTACAG,auto:max:2,,Even2Bo55
+TAG2,252,ACCGCAGAGAGGTAG,auto:max:2,,Even2Bo52
+TAG2,256,ACGCTTATGGCAGTG,auto:max:2,,Even2Bo56
+TAG2,257,GTTGCGTAGTGATGC,auto:max:2,,Even2Bo57
+TAG2,261,TGATTCCTGAGTCCG,auto:max:2,,Even2Bo61
+TAG2,258,GCACGAGATCCTTGC,auto:max:2,,Even2Bo58
+TAG2,262,CTAGCACCTCGTAAT,auto:max:2,,Even2Bo62
+TAG2,259,TCAATGGACGGATGC,auto:max:2,,Even2Bo59
+TAG2,263,CGTATACCGAGTTGG,auto:max:2,,Even2Bo63
+TAG2,260,TCCGTTGCTATAATC,auto:max:2,,Even2Bo60
+TAG2,264,GGTTGATTCAAGAAT,auto:max:2,,Even2Bo64
+TAG2,265,GCATGGATACCAGCG,auto:max:2,,Even2Bo65
+TAG2,269,GTCCAGGCATTCGTC,auto:max:2,,Even2Bo69
+TAG2,266,TCGTGTGAGTCTCGT,auto:max:2,,Even2Bo66
+TAG2,270,ACAACGGTGCGACTG,auto:max:2,,Even2Bo70
+TAG2,267,ATTCTCTGCCGAGAG,auto:max:2,,Even2Bo67
+TAG2,271,CGTATCGAGGTGCCG,auto:max:2,,Even2Bo71
+TAG2,268,GTTGTTCGTGTGTCG,auto:max:2,,Even2Bo68
+TAG2,272,GTCCTGTCTAGTCCG,auto:max:2,,Even2Bo72
+TAG2,273,GATGACCTGTCCATG,auto:max:2,,Even2Bo73
+TAG2,277,AGCGTGCAGTGGAAG,auto:max:2,,Even2Bo77
+TAG2,274,GGCTCTGAACCTATC,auto:max:2,,Even2Bo74
+TAG2,278,GAGCTGGACAGGTGG,auto:max:2,,Even2Bo78
+TAG2,275,CACAGTCCTCCATGC,auto:max:2,,Even2Bo75
+TAG2,279,CCGCACTCTGATAAT,auto:max:2,,Even2Bo79
+TAG2,276,TTGATAAGCCGACGG,auto:max:2,,Even2Bo76
+TAG2,280,GCCTATTGTACTGCG,auto:max:2,,Even2Bo80
+TAG2,281,CACACCATCGTATTC,auto:max:2,,Even2Bo81
+TAG2,285,TATCCTGTCAACGGC,auto:max:2,,Even2Bo85
+TAG2,282,ATGCTTCACACGGTG,auto:max:2,,Even2Bo82
+TAG2,286,GCTTGCCGTAGCGTG,auto:max:2,,Even2Bo86
+TAG2,283,TGTCCGCCTGCATGG,auto:max:2,,Even2Bo83
+TAG2,287,GTCGATATTGATCCG,auto:max:2,,Even2Bo87
+TAG2,284,GGAACACTCTACTGC,auto:max:2,,Even2Bo84
+TAG2,288,AAGCGGAAGGTATAG,auto:max:2,,Even2Bo88
+TAG2,289,CTACTTCCGAATCAG,auto:max:2,,Even2Bo89
+TAG2,293,CCACGGAGCCTTCTC,auto:max:2,,Even2Bo93
+TAG2,290,GCACACGATCATCTG,auto:max:2,,Even2Bo90
+TAG2,294,CTGTTACGTCCGCTG,auto:max:2,,Even2Bo94
+TAG2,291,CTGGTGTCACGTCTC,auto:max:2,,Even2Bo91
+TAG2,295,ACGCTGTGGCGATTC,auto:max:2,,Even2Bo95
+TAG2,292,ACTGTTCGACACGTC,auto:max:2,,Even2Bo92
+TAG2,296,GCTCCAGTCGTAATC,auto:max:2,,Even2Bo96

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="480"
+     viewBox="0 0 1000 480" role="img" aria-label="Fragment length histogram (placeholder)">
+  <defs>
+    <pattern id="hatch" width="14" height="14" patternUnits="userSpaceOnUse"
+             patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="14" stroke="#7f8c8d" stroke-opacity="0.13"
+            stroke-width="6"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="478" rx="8"
+        fill="#11181c" stroke="#3f4a52" stroke-width="2" stroke-dasharray="10 7"/>
+  <rect x="1" y="1" width="998" height="478" rx="8" fill="url(#hatch)"/>
+
+  <text x="500" y="182" text-anchor="middle"
+        font-family="Helvetica, Arial, sans-serif" font-size="13"
+        letter-spacing="2.5" fill="#4db6ac">PLACEHOLDER FIGURE</text>
+
+  <text x="500" y="228" text-anchor="middle"
+        font-family="Helvetica, Arial, sans-serif" font-size="27"
+        font-weight="600" fill="#dfe6e9">Fragment length histogram</text>
+
+  <text x="500" y="264" text-anchor="middle"
+        font-family="Helvetica, Arial, sans-serif" font-size="15"
+        fill="#95a5a6">Observed pairs against a complete in-silico digest of the same reference.</text>
+
+  <text x="500" y="454" text-anchor="middle"
+        font-family="ui-monospace, monospace" font-size="12" fill="#5f6d74">
+    docs/assets/images/placeholder-fragment-lengths.svg &#183; 1000&#215;480
+  </text>
+</svg>

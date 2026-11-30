@@ -1,0 +1,143 @@
+# Settings for the MAbID reports.
+#
+# Copy this file, edit it, and pass it to render.R. Anything left out falls
+# back to the defaults in R/05-settings.R, and the render driver can override
+# run_dir, genome and experiment per report.
+
+# ---------------------------------------------------------------- the run ---
+run_dir: /path/to/runs/results/<run>
+# genome: hg38          # omit to report on every reference in the run
+# experiment: EXP
+# sample_filter: [sampleA, sampleB]
+# Cell type per sample, matched against the presets' sample column: one name
+# for every sample, or a map. Without it a preset row for "mESCs" applies only
+# to a sample called mESCs.
+# cell_types: mESCs
+# cell_types: {H3K27me3-2nd: mESCs, 7x3ug: mESCs}
+
+# ------------------------------------------------------------- appearance ---
+theme_preset: report      # report | presentation | print
+# false: vector (SVG) figures, small and sharp at any zoom; dense layers such as
+# heatmap bodies are embedded as images at their own resolution.
+# true: every figure a PNG at figure_dpi (larger files).
+rasterize_plots: false
+figure_dpi: 300           # PNG figures (rasterize_plots), and the image layers of the
+                          # figures presets/figure_formats.csv marks png/png-all
+                          # (at least 300 there unless a row sets its own dpi)
+# Keep the drawn tornado, FRiP and barcode-flow figures in report_cache/figures,
+# so a re-render does not draw an unchanged figure again.
+cache_figures: true
+
+# ------------------------------------------------------------- annotation ---
+# Gene models for the browser tracks and for resolving gene symbols to regions.
+# One path applies to every reference; a mapping gives each its own, which is
+# what a multi-reference run needs. A reference with no entry renders without
+# browser tracks rather than with the wrong ones.
+#
+#   gtf: /path/to/one.gtf.gz
+#
+# or:
+#
+#   gtf:
+#     hg38: /path/to/references/hg38/Homo_sapiens.GRCh38.116.chr.gtf.gz
+#     mm10: /path/to/references/mm10/Mus_musculus.GRCm39.116.chr.gtf.gz
+#
+# gtf, track_regions, matrix_regions, correlation_chroms, bin_size and
+# region_flank all accept either form.
+gtf: /path/to/references/gencode.v50.annotation.gtf.gz
+# The pipeline checkout, so the reports can read assets/tags/*.csv (Round 1 tag ->
+# plate well). Leave empty to skip the plate panels.
+pipeline_dir: /path/to/epidex
+
+# -------------------------------------------------------------- raw reads ---
+# Optional. The read-structure and base-composition panels draw R1 and R2
+# against each other. Give the pair, or either mate alone (the other is found
+# by swapping _R1_/_R2_ in the name); a glob or a directory is fine. Both
+# empty: the FASTQs the run recorded as its inputs.
+fastq_r1: ""
+fastq_r2: ""
+# fastq_r1: /path/to/fastq/*_R1_001.fastq.gz
+fastq_sample_size: 2000
+fastq_skip: 2000000
+
+# ------------------------------------------------- reference comparisons ----
+# Optional. See reference_presets_template.csv, and presets/ for working
+# files. Empty: the correlation between the run's own tracks is still drawn;
+# FRiP, reference tracks and tornado plots are skipped.
+reference_presets: ""
+
+# --------------------------------------------------------------- analysis ---
+# Tracks, correlation, FRiP and tornado plots get one tab per ligation view
+# the run produced. The single-cell matrices show one view.
+matrix_ligation: all
+# Ligation views given a tab in the tracks, correlation, FRiP and tornado
+# sections; omit for every view the run produced.
+# ligation_views: [all]
+# The "Epitope pairing" section (which epitopes ligated together).
+epitope_pairing: true
+# Cells are called per sample from the barcode-rank curve, at its steepest
+# point (inflection), with a three-component mixture fitted as a check; gmm
+# swaps the two. whitelist takes the pipeline's floor (about half
+# min_gdna_counts_per_cell in fragments), which admits the top of the
+# background; threshold is a fixed min_unique_per_cell unique fragments.
+cell_method: auto         # auto (= inflection) | inflection | gmm | whitelist | threshold
+min_unique_per_cell: 100  # threshold only, and the fallback for a curve too short to fit
+max_unique_per_cell: null # optional ceiling on top of any method: more unique fragments is not a cell
+top_cells: 200            # per sample, for the single-cell matrices and FRiP
+
+# ---------------------------------------------------------------- regions ---
+# Gene symbols, explicit regions and whole chromosomes can be mixed. A symbol
+# is padded by region_flank on each side; an explicit region or a chromosome
+# (chr19, or 19 -- the chr prefix is optional) is used exactly as given.
+track_regions:
+  - chr1
+  - chr19
+  - "chr11:95000000-98000000"
+  - SOX2
+  - ACTB
+region_flank: 2000000
+
+# Coverage tracks share a 0-1 axis per epitope (epitope), so the samples of one
+# mark compare in height; track scales each to its own maximum instead.
+track_scale: epitope
+# A track with fewer than this fraction of the unique reads of its epitope's
+# largest library does not set that epitope's scale (it is drawn capped and
+# marked sparse), so a near-empty control cannot flatten the real tracks.
+track_sparse_fraction: 0.01
+
+# The single-cell matrices use the same coordinates as the tracks by default.
+matrix_regions:
+  - chr1
+
+# correlation_chroms: [chr1, chr2]   # omit for the standard chromosomes
+# correlation_bin_size: 10000         # omit for the run's own bin_size (its bigWig/matrix bins)
+# bin_size: 100000                    # cell matrices; omit for bins adapted to depth
+
+# ---------------------------------------------------------- tornado plots ---
+# Sample tracks are rebuilt from the split BAMs at this resolution (the
+# pipeline's bigWigs are 10 kb); regions are subsampled to tornado_max_regions
+# per set. A presets row may set its own flank, body and bin; these are the
+# fallbacks for rows that do not.
+tornado_bin_size: 1000
+tornado_flank: 10000
+tornado_body: 10000
+tornado_max_regions: 1000   # 0 = every region; per genome, e.g. {hg38: 0, mm10: 1000}
+# Summary profile statistic: tmeanNN, the mean once the top NN% of regions are
+# dropped per bin (tmean5, the default, is robust to a few outlier regions);
+# sum, mean, median, or a percentile as pNN (e.g. p90).
+tornado_summary: tmean5
+# Grid layout: regions (region sets as rows, epitopes or tracks as columns) or
+# epitopes (transposed).
+tornado_rows: regions
+# Matrix engine: epidex (from the bigWigs' intervals, seconds per matrix) or
+# deepTools (computeMatrix, minutes per matrix on wide windows). Same numbers.
+tornado_engine: epidex
+
+# ------------------------------------------------ external tools, caching ---
+# deepTools and samtools run from the pipeline image. Empty: the image the run
+# used (pipeline_info/params.json).
+container_image: ""
+# Extra paths to bind; the directories of the files a command reads and
+# writes are bound already.
+container_binds: []
+# threads: 8            # default: SLURM_CPUS_PER_TASK, else 4

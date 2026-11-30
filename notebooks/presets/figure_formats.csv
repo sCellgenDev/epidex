@@ -1,0 +1,60 @@
+# Figure checklist: one row per figure of the epidex report (hg38/mm10 and mESC
+# reports share the template, so the list covers both).
+#   format = svg      every element is vector: sharp at any zoom, text selectable.
+#   format = png      the dense layers (points, tiles, rasters, rectangles) become
+#                     one image inside the SVG; violins, lines, ribbons, areas,
+#                     titles, axes, labels and legends stay vector. Use it where
+#                     the number of drawn elements is large.
+#   format = png-all  every data layer becomes the image (areas, polygons,
+#                     violins and lines too); only text, axes and legends stay
+#                     vector. For coverage tracks and ribbon plots.
+#   dpi               resolution of the image layers; empty: figure_dpi (at
+#                     least 300). File size grows with the square of it.
+# An id covers every figure whose id starts with it (tornado-heatmap covers
+# tornado-heatmap-hg38-all-H3K27ac). Edit the format (and dpi) column to change a
+# default; a settings file can override single ids with `figure_formats: {id: svg}`.
+# A figure id without a row is drawn as svg and named in the render log.
+id,section,figure,format,dpi,why
+read-structure,Library quality > Read structure,Read structure heatmap (one row per read),png,,2000 reads x 150 positions of tiles
+base-composition,Library quality > Read structure,Base composition along the read,svg,,a few lines
+adapter-scan,Library quality > Adapter content,Most frequent sequences in the raw reads,svg,,bars
+adapter-known,Library quality > Adapter content,Adapters the scan looked for,svg,,bars
+demux,Library quality > Demultiplexing,Barcode resolution overview + slots + completeness,svg,,bars
+saturation,Library quality > Library saturation,Saturation curve,svg,,a few points and a fit
+complexity,Library quality > Library saturation,Complexity curve,svg,,a few points and a fit
+fragment-lengths,Library quality > Fragment lengths,Fragment length distribution,svg,,one line per library
+genome-split,Library quality > Reads per reference,Fragments routed to each reference,svg,,bars
+read-fate-all,Read fate > Where the ligations went,All,svg,,blocks and labels
+read-fate-epitope,Read fate > Where the ligations went,Per epitope,svg,,blocks and labels
+sankey-reads,Read fate > Where the reads went (older runs),Read fate sankey,svg,,ribbons
+sankey-epitope,Read fate > Where the reads went (older runs),Fate per epitope sankey,svg,,ribbons
+sample-outcomes-counts,Read fate > Per sample,Counts,svg,,bars
+sample-outcomes-fractions,Read fate > Per sample,Fractions,svg,,bars
+epitope-pair-matrix,Read fate > Epitope pairing,Which epitopes ligated together,svg,,small matrix
+epitope-pair-bars,Read fate > Epitope pairing,Counted ligation events per epitope,svg,,bars
+mate-topology,Read fate > Mate topology,Where the aligner put the two mates,svg,,bars
+cis-rescue,Read fate > cis rescue,Pairs the cis rescue considered and moved,svg,,flow
+cut-site-offsets,Cut sites > Distance to the assigned site,Distance from each read to its cut site,svg,,histogram
+cut-site-offsets-sample,Cut sites > Per sample,Cut-site distance per sample,svg,,histograms
+motif-balance,Cut sites > Restriction motifs,Which motif each read's site matched,svg,,bars
+motif-verdicts,Cut sites > Restriction motifs,What happened to the reads of each motif,svg,,bars
+barcode-rank,Cells > Barcodes,Barcode rank,svg,,the curve is thinned to the vertices that change it (decimate_loglog)
+cells-per-sample,Cells > Barcodes,Cells called per sample,svg,,bars
+cell-scatter,Cells > Barcodes,Fragments against unique fragments,png,,one point per barcode (tens of thousands)
+terminal-tags,Barcodes (bulk) > Terminal tags,Unique fragments per terminal tag,svg,,bars
+cell-metric,Cells > Per-barcode statistics,Unique fragments / Fragments / QC pass rate / Duplication,svg,,violins and a median point per sample
+cell-epitope,Cells > Per epitope,Unique ligation events / Ligation events per cell by epitope,svg,,violins and a median point per sample
+plate-map,Cells > Plate layout,Unique fragments / cells / fragments per cell per well,svg,,96 tiles per plate
+plate-variation,Cells > Plate layout,The same against the sample mean,svg,,96 tiles per plate
+duplet-flow,Cells > Duplets > Barcode flow,Barcode flow sankey per sample,png-all,110,thousands of ribbons; 110 dpi keeps each near 1.4 MB
+cdna-sankey,Transcriptome,cDNA read fate,svg,,ribbons
+cdna-saturation,Transcriptome,cDNA saturation,svg,,a few points
+cdna-complexity,Transcriptome,cDNA complexity,svg,,a few points
+cdna-knee,Transcriptome,Barcode rank (UMIs),svg,,collapsed rank curve
+cdna-umis,Transcriptome,UMIs per cell,svg,,violins and a median point per sample
+output-grid,Outputs written,Fragments written per sample and epitope,svg,,tiles
+tracks,Coverage tracks,Coverage tracks per region and ligation view,png-all,,coverage polygons of thousands of vertices per track (png alone leaves them vector)
+correlation-references,Reference comparisons > Correlation,Correlation to the reference tracks,svg,,bars
+frip,Reference comparisons > FRiP,Fraction of fragments in peaks per cell,png,,a point per cell (violins stay vector)
+tornado-summary,Reference comparisons > Tornado plots,Summary profiles,svg,,a line per track
+tornado-heatmap,Reference comparisons > Tornado plots,Heatmaps,png,,one row per region

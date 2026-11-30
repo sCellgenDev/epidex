@@ -1,0 +1,227 @@
+# Apptainer/Singularity recipe for the pipeline image: the one image every
+# process and the report run in.
+#
+# It builds natively on a cluster, where there is usually no Docker and where
+# the architecture (x86_64) differs from a developer's Mac (aarch64), so no
+# cross-compilation and no container registry are needed. Normally run through
+# containers/build_image.sh; by hand, from the repository root (the %files
+# paths are relative to the current directory):
+#
+#   export APPTAINER_TMPDIR=/scratch/$USER/apptainer-tmp   # needs ~10 GB
+#   mkdir -p "$APPTAINER_TMPDIR"
+#   apptainer build --fakeroot epidex-0.3.0.sif containers/epidex.def
+#
+# Without --fakeroot (some sites disable user namespaces) this cannot build;
+# the container documentation describes the alternatives.
+#
+# Licence notices: the image keeps every Debian package's copyright file and
+# ships epidex's own LICENSE and THIRD_PARTY_LICENSES.md in
+# /usr/share/licenses/epidex/.
+
+Bootstrap: docker
+From: python:3.13-slim-trixie
+Stage: build
+
+%files
+    containers/requirements.txt /build/requirements.txt
+
+%post
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    HTSLIB_VERSION=1.21
+    SAMTOOLS_VERSION=1.21
+    MINIMAP2_VERSION=2.28
+    SEQKIT_VERSION=2.9.0
+    STAR_VERSION=2.7.11b
+
+    apt-get update && apt-get install -y --no-install-recommends \
+        build-essential ca-certificates curl git xz-utils xxd \
+        zlib1g-dev libbz2-dev liblzma-dev libcurl4-openssl-dev libssl-dev \
+        libdeflate-dev libncurses-dev
+    rm -rf /var/lib/apt/lists/*
+
+    # Docker supplies TARGETARCH; here it has to be derived.
+    case "$(uname -m)" in
+        x86_64)  ARCH=amd64 ;;
+        aarch64) ARCH=arm64 ;;
+        *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
+    esac
+
+    mkdir -p /build && cd /build
+
+    curl -fsSL "https://github.com/samtools/htslib/releases/download/${HTSLIB_VERSION}/htslib-${HTSLIB_VERSION}.tar.bz2" | tar xj
+    cd htslib-${HTSLIB_VERSION}
+    ./configure --prefix=/opt/tools --enable-libcurl --with-libdeflate
+    make -j"$(nproc)" && make install
+    cd /build
+
+    curl -fsSL "https://github.com/samtools/samtools/releases/download/${SAMTOOLS_VERSION}/samtools-${SAMTOOLS_VERSION}.tar.bz2" | tar xj
+    cd samtools-${SAMTOOLS_VERSION}
+    ./configure --prefix=/opt/tools --with-htslib=/opt/tools
+    make -j"$(nproc)" && make install
+    cd /build
+
+    # minimap2 needs an explicit arch switch on aarch64 (SIMD via NEON)
+    curl -fsSL "https://github.com/lh3/minimap2/archive/refs/tags/v${MINIMAP2_VERSION}.tar.gz" | tar xz
+    cd minimap2-${MINIMAP2_VERSION}
+    if [ "$ARCH" = "arm64" ]; then
+        make arm_neon=1 aarch64=1 -j"$(nproc)"
+    else
+        make -j"$(nproc)"
+    fi
+    install -m755 minimap2 /opt/tools/bin/minimap2
+    cd /build
+
+    # STAR ships x86_64 binaries only, so build from source on every arch.
+    curl -fsSL "https://github.com/alexdobin/STAR/archive/refs/tags/${STAR_VERSION}.tar.gz" | tar xz
+    cd STAR-${STAR_VERSION}/source
+    make STAR CXXFLAGS_SIMD="-std=c++11" -j"$(nproc)"
+    install -m755 STAR /opt/tools/bin/STAR
+    cd /build
+
+    # seqkit: prebuilt static Go binary for both arches
+    curl -fsSL "https://github.com/shenwei356/seqkit/releases/download/v${SEQKIT_VERSION}/seqkit_linux_${ARCH}.tar.gz" | tar xz
+    install -m755 seqkit /opt/tools/bin/seqkit
+
+    # The licence texts of the tools above. Their MIT licences require the
+    # notice to travel with every copy, binaries included. The seqkit release
+    # tarball holds only the binary, so its licence is fetched from the tag.
+    install -Dm644 htslib-${HTSLIB_VERSION}/LICENSE /opt/tools/share/licenses/htslib/LICENSE
+    install -Dm644 samtools-${SAMTOOLS_VERSION}/LICENSE /opt/tools/share/licenses/samtools/LICENSE
+    install -Dm644 minimap2-${MINIMAP2_VERSION}/LICENSE.txt /opt/tools/share/licenses/minimap2/LICENSE
+    install -Dm644 STAR-${STAR_VERSION}/LICENSE /opt/tools/share/licenses/STAR/LICENSE
+    mkdir -p /opt/tools/share/licenses/seqkit
+    curl -fsSL "https://raw.githubusercontent.com/shenwei356/seqkit/v${SEQKIT_VERSION}/LICENSE" \
+        -o /opt/tools/share/licenses/seqkit/LICENSE
+
+    pip wheel --wheel-dir /wheels -r /build/requirements.txt
+    strip --strip-unneeded /opt/tools/bin/* 2>/dev/null || true
+
+
+Bootstrap: docker
+From: python:3.13-slim-trixie
+Stage: final
+
+%files from build
+    /opt/tools /opt/tools
+    /wheels /wheels
+
+%files
+    bin/epidex /opt/epidex/bin/epidex
+    pyproject.toml /opt/epidex/pyproject.toml
+    README.md /opt/epidex/README.md
+    LICENSE /opt/epidex/LICENSE
+    LICENSE /usr/share/licenses/epidex/LICENSE
+    containers/THIRD_PARTY_LICENSES.md /usr/share/licenses/epidex/THIRD_PARTY_LICENSES.md
+
+%environment
+    export PATH=/opt/tools/bin:$PATH
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+    # Apptainer mounts $HOME by default. Without these, a user's own
+    # ~/.local/lib/python3.13/site-packages, or an R user library, would be
+    # searched before the image's packages and silently replace their pinned
+    # versions in every task.
+    export PYTHONNOUSERSITE=1
+    export R_LIBS_USER=/opt/epidex/no-user-library
+
+%post
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    export PATH=/opt/tools/bin:$PATH
+
+    # Runtime shared libraries only -- no toolchain.
+    apt-get update && apt-get install -y --no-install-recommends \
+        libdeflate0 libcurl4 zlib1g libbz2-1.0 liblzma5 libncursesw6 libgomp1 \
+        procps gawk
+
+    # The report: R and the packages the notebooks load, from Debian's own
+    # CRAN/Bioconductor builds. Prebuilt and linked against the system's
+    # libraries, they are far smaller than a conda R environment (2.2 GB) and
+    # need no compiler here. --no-install-recommends keeps out r-recommended,
+    # the docs and the X11 stack. Liberation fonts: svglite measures text with
+    # them, and they are metric-compatible with the Arial a reader has.
+    apt-get install -y --no-install-recommends \
+        r-base-core pandoc fonts-liberation fontconfig \
+        r-cran-ggplot2 r-cran-data.table r-cran-scales r-cran-knitr r-cran-rmarkdown \
+        r-cran-patchwork r-cran-yaml r-cran-ggrepel r-cran-circlize r-cran-mclust \
+        r-cran-jsonlite r-cran-ragg r-cran-svglite \
+        r-bioc-genomicranges r-bioc-rtracklayer r-bioc-complexheatmap \
+        r-bioc-rsamtools r-bioc-biostrings
+    # The ggplot2 stack comes from CRAN: the reports are written against
+    # ggplot2 4 (S7), Debian ships 3.5, and Debian's r-cran-ggrastr drags in
+    # tidyverse, shiny, rgl and the Boost headers. Installed into
+    # /usr/local/lib/R/site-library, which R searches before Debian's own.
+    # `make` only for these source builds; removed below with the compiler.
+    apt-get install -y --no-install-recommends build-essential libicu-dev \
+        r-cran-cairo r-cran-png r-cran-ggbeeswarm r-cran-stringi
+    Rscript -e 'install.packages(c("rlang", "cli", "lifecycle", "vctrs", "S7", "gtable", "isoband", "scales", "ggplot2", "patchwork", "ggrepel", "ggrastr", "ggh4x"), repos = "https://cloud.r-project.org", Ncpus = 8)'
+    Rscript -e 'for (p in c("ggplot2", "patchwork", "ggrepel", "ggrastr", "ggh4x", "svglite", "ragg")) { library(p, character.only = TRUE); cat(p, format(packageVersion(p)), "\n") }'
+    # Debian's R depends on a compiler toolchain for installing packages from
+    # source, which a render never does. Removed by force, since r-base-core
+    # declares it; nothing at run time loads it.
+    dpkg --purge --force-depends $(dpkg-query -W -f '${Package}\n' | \
+        grep -E '^(gcc|g\+\+|cpp|gfortran)(-[0-9]+)?(-x86-64-linux-gnu|-aarch64-linux-gnu)?$|^lib(gcc|stdc\+\+|gfortran)-[0-9]+-dev$|^libc6-dev$|^linux-libc-dev$|^libboost.*-dev$|^libicu-dev$|^r-base-dev$|^make$|^build-essential$|^dpkg-dev$|^libjs-mathjax$|^fonts-mathjax$|^binutils(-common|-x86-64-linux-gnu|-aarch64-linux-gnu)?$|^libbinutils$|^libctf(-nobfd)?0$|^libgprofng0$|^libsframe1$|^libc-dev-bin$|^libcrypt-dev$') || true
+    # Headers inside R packages (BH alone is ~150 MB of Boost), documentation,
+    # help pages and tests: none is read by a render.
+    rm -rf /usr/lib/R/site-library/BH /usr/lib/R/site-library/*/include \
+        /usr/local/lib/R/site-library/*/include
+    # Documentation goes, except each package's copyright file: those are the
+    # licence notices that must accompany the image when it is distributed.
+    find /usr/share/doc -type f ! -name copyright -delete
+    find /usr/share/doc -mindepth 1 -type d -empty -delete
+    rm -rf /usr/share/man/* /usr/share/info/* \
+        /usr/lib/R/library/*/doc /usr/lib/R/library/*/help /usr/lib/R/library/*/html \
+        /usr/lib/R/site-library/*/doc /usr/lib/R/site-library/*/help /usr/lib/R/site-library/*/html \
+        /usr/lib/R/site-library/*/tests /usr/local/lib/R/site-library/*/doc \
+        /usr/local/lib/R/site-library/*/help /usr/local/lib/R/site-library/*/html
+    rm -rf /var/lib/apt/lists/*
+
+    echo /opt/tools/lib > /etc/ld.so.conf.d/epidex-tools.conf && ldconfig
+
+    pip install --no-cache-dir --no-compile --no-index --find-links=/wheels /wheels/*.whl
+    # deeptools declares numpydoc, which drags in the whole Sphinx toolchain.
+    # Nothing imports it at runtime.
+    pip uninstall -y numpydoc sphinx babel alabaster imagesize snowballstemmer \
+        sphinxcontrib-applehelp sphinxcontrib-devhelp sphinxcontrib-htmlhelp \
+        sphinxcontrib-jsmath sphinxcontrib-qthelp sphinxcontrib-serializinghtml \
+        2>/dev/null || true
+    find /usr/local/lib/python*/site-packages -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+    find /usr/local/lib/python*/site-packages \
+        \( -name "*.pyc" -o -name "*.pyx" -o -name "*.a" \) -delete 2>/dev/null || true
+    rm -rf /wheels
+
+    # The pipeline's own package, installed so its console scripts land on PATH.
+    pip install --no-cache-dir --no-compile --no-deps /opt/epidex
+
+%test
+    samtools --version | head -1
+    minimap2 --version
+    STAR --version
+    seqkit version
+    cutadapt --version
+    bamCoverage --version
+    python -c "import pysam, numpy, scipy, anndata, mudata, h5py, yaml, openpyxl, pyBigWig, pyarrow; print('python stack OK')"
+    epidex-demux --help > /dev/null
+    epidex-tag --help > /dev/null
+    epidex-collectstats --help > /dev/null
+    epidex-fragment-store --help > /dev/null
+    epidex-split-species --help > /dev/null
+    epidex-barnyard --help > /dev/null
+    python -c "import epidex.demux, epidex.tagger, epidex.launcher; print('epidex OK')"
+    pandoc --version | head -1
+    # The licence notices that must travel with the image.
+    test -s /usr/share/licenses/epidex/LICENSE
+    test -s /usr/share/licenses/epidex/THIRD_PARTY_LICENSES.md
+    test -s /usr/share/doc/bash/copyright
+    for t in htslib samtools minimap2 STAR seqkit; do test -s /opt/tools/share/licenses/$t/LICENSE; done
+    Rscript -e 'for (p in c("ggplot2", "patchwork", "data.table", "ComplexHeatmap", "circlize", "rtracklayer", "GenomicRanges", "Rsamtools", "Biostrings", "yaml", "scales", "ggrepel", "ggrastr", "ggh4x", "mclust", "jsonlite", "ragg", "svglite", "rmarkdown", "knitr")) suppressPackageStartupMessages(library(p, character.only = TRUE)); cat("R stack OK\n")'
+
+
+%labels
+    org.opencontainers.image.title epidex
+    org.opencontainers.image.description Single image for the epidex pipeline and its reports
+    org.opencontainers.image.version 0.3.0
+    org.opencontainers.image.source https://github.com/scellgendev/epidex
+    org.opencontainers.image.documentation https://scellgendev.github.io/epidex
+    org.opencontainers.image.licenses MIT

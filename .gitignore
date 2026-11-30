@@ -1,0 +1,63 @@
+# Container images and their build scratch
+*.sif
+*.sif.*
+.container_cache/
+
+# Nextflow
+work/
+results/
+null/
+.nextflow/
+.nextflow.log*
+report.html
+timeline.html
+trace.txt
+dag.*
+
+# Archives (backups, transfers)
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+Rplots.pdf
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~
+
+# Backup copies made while editing
+bin/backups/
+*.bak
+*.bak-*
+*.orig
+
+# Site-specific files: paths on one cluster, project settings.
+# The presets other than figure_formats.csv point at one site's reference
+# tracks; notebooks/reference_presets_template.csv is the shareable template.
+notebooks/presets/*
+!notebooks/presets/figure_formats.csv
+notebooks/reports/
+notebooks/examples/
+
+# Developer and personal notes, benchmarks, archived drafts
+dev/
+
+# The built documentation site (GitHub Actions builds and publishes it)
+website/site/

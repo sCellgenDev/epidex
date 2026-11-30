@@ -1,0 +1,83 @@
+/*
+ * Site settings -- COPY THIS FILE, do not edit it in place.
+ *
+ *   cp conf/site.config.template ~/epidex-site.config
+ *   $EDITOR ~/epidex-site.config
+ *   nextflow run <pipeline> --site_config ~/epidex-site.config -profile apptainer,slurm ...
+ *
+ * Everything here describes the MACHINE, not the experiment, which is why it
+ * lives outside the pipeline directory: the pipeline is meant to be a clean
+ * checkout that several people can share while each points it at their own
+ * references, scratch and queue.
+ *
+ * Nothing in this file is required. The pipeline runs without a site config if
+ * you pass --reference_dir (or --fasta) and --outdir on the command line; the
+ * file exists so you do not have to repeat them.
+ */
+
+params {
+    // Where the references live: one directory per genome name, so that
+    // `--genomes 'hg38,mm10'` finds <reference_dir>/hg38 and <reference_dir>/mm10.
+    // A genome given as a path instead (--genomes '/data/hg38.fa') ignores this.
+    // Prepared indexes are cached inside each genome's directory, so this
+    // wants to be somewhere writable and shared, not a read-only mirror.
+    reference_dir   = '/path/to/references'
+
+    // Only read by the test profiles (-profile test, test_bulk,
+    // test_multigenome), which name a dataset rather than a path: a folder
+    // holding one directory per dataset (e.g. test_datasets/1M or
+    // test_datasets/full), each with its workbook and gDNA/ cDNA/ FASTQs.
+    // test_data_dir = '/path/to/test_datasets/1M'
+
+    // The container. Defaults to $EPIDEX_IMAGE, else epidex-<version>.sif in
+    // the pipeline directory, where containers/build_image.sh puts it; set
+    // this only for an image kept elsewhere. A local .sif is used as-is:
+    // nothing is pulled and nothing is unpacked.
+    // container_image = '/path/to/epidex-<version>.sif'
+
+    // -profile slurm only: which partition to submit to. Leave unset for the
+    // cluster default. Pick one whose time limit covers three attempts of the
+    // longest task -- index builds on a 28 Gbp reference are the long pole.
+    // slurm_queue  = 'short'
+}
+
+/*
+ * Ceilings for the LOCAL executor.
+ *
+ * Needed inside an interactive srun/salloc: Nextflow sees the whole node's
+ * CPUs and memory rather than the cgroup the session is confined to, and will
+ * schedule past it until the kernel starts killing tasks. Set these to the
+ * session's own resources.
+ *
+ * Per-task memory is still derived from the reference; this only clamps the
+ * result and bounds how much runs at once.
+ */
+// process {
+//     resourceLimits = [ cpus: 20, memory: 76.GB, time: 72.h ]
+// }
+
+/*
+ * ...and the ceilings for SLURM, which are the NODES' and not this session's.
+ *
+ * Defining the profile again is deliberate: the site config is merged with the
+ * pipeline's own config, so this adds to the pipeline's slurm profile rather
+ * than replacing it (that profile sets no resourceLimits of its own).
+ *
+ * Without it the interactive limits above would apply to batch jobs too, and
+ * resourceLimits clamps SILENTLY -- a STAR index for a 32 Gbp genome asks for
+ * ~200 GB, would be handed 76, and would be killed some hours in with nothing
+ * in the log to say it had been reduced.
+ */
+// profiles {
+//     slurm {
+//         process.resourceLimits = [ cpus: 256, memory: 2000.GB, time: 14.d ]
+//     }
+// }
+
+/*
+ * Where Nextflow stages every task's inputs and outputs. By default the
+ * pipeline puts it beside --outdir, as <parent of outdir>/work, which keeps a
+ * run's two directories on the same filesystem. Set it here only to send every
+ * run's work to one place instead; a -w on the command line overrides both.
+ */
+// workDir = '/path/to/scratch/work'

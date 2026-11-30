@@ -1,0 +1,146 @@
+<svg class="metro-map" viewBox="0 0 1040 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="metro-title">
+<title id="metro-title">epidex workflow: gDNA and cDNA reads are split into chunks, demultiplexed, optionally split by genome, trimmed, aligned, tagged, merged and deduplicated, split by epitope, and turned into coverage tracks, fragment files, matrices, a MuData file and an optional QC report.</title>
+<rect class="box ref" x="12" y="340" width="104" height="40" rx="11"/>
+<text class="lbl" x="64.0" y="358" text-anchor="middle">Workbook</text>
+<text class="sub" x="64.0" y="372" text-anchor="middle">wells, DPMs</text>
+<line class="ref" x1="116" y1="360" x2="218" y2="360"/>
+<line class="ref" x1="218" y1="360" x2="218" y2="167"/>
+<rect class="box ref" x="12" y="392" width="104" height="40" rx="11"/>
+<text class="lbl" x="64.0" y="410" text-anchor="middle">Reference</text>
+<text class="sub" x="64.0" y="424" text-anchor="middle">FASTA (+ GTF)</text>
+<line class="ref" x1="116" y1="412" x2="518" y2="412"/>
+<line class="ref" x1="398" y1="412" x2="398" y2="167"/>
+<line class="ref" x1="518" y1="412" x2="518" y2="167"/>
+<line class="c" x1="116" y1="280" x2="168" y2="280"/>
+<line class="c thin" x1="168" y1="268" x2="578" y2="268"/>
+<line class="c thin" x1="168" y1="280" x2="578" y2="280"/>
+<line class="c thin" x1="168" y1="292" x2="578" y2="292"/>
+<line class="c" x1="578" y1="280" x2="828" y2="280"/>
+<line class="c" x1="828" y1="280" x2="908" y2="218.5"/>
+<line class="c" x1="908" y1="218.5" x2="976" y2="218.5"/>
+<circle class="stn" cx="218" cy="268" r="4.2"/>
+<circle class="stn" cx="218" cy="280" r="4.2"/>
+<circle class="stn" cx="218" cy="292" r="4.2"/>
+<circle class="stn opt" cx="278" cy="268" r="4.2"/>
+<circle class="stn opt" cx="278" cy="280" r="4.2"/>
+<circle class="stn opt" cx="278" cy="292" r="4.2"/>
+<circle class="stn" cx="338" cy="268" r="4.2"/>
+<circle class="stn" cx="338" cy="280" r="4.2"/>
+<circle class="stn" cx="338" cy="292" r="4.2"/>
+<circle class="stn" cx="398" cy="268" r="4.2"/>
+<circle class="stn" cx="398" cy="280" r="4.2"/>
+<circle class="stn" cx="398" cy="292" r="4.2"/>
+<circle class="stn" cx="518" cy="268" r="4.2"/>
+<circle class="stn" cx="518" cy="280" r="4.2"/>
+<circle class="stn" cx="518" cy="292" r="4.2"/>
+<rect class="stn" x="160.0" y="261" width="16" height="38" rx="8.0"/>
+<rect class="stn" x="570.0" y="261" width="16" height="38" rx="8.0"/>
+<line class="arw" x1="578" y1="301" x2="578" y2="310"/>
+<path class="arh" d="M574.5 309 L578 315 L581.5 309 Z"/>
+<text class="out" x="578" y="328" text-anchor="middle">tagged</text>
+<text class="out" x="578" y="340" text-anchor="middle">BAM</text>
+<circle class="stn" cx="648" cy="280" r="5"/>
+<line class="arw" x1="648" y1="289" x2="648" y2="298"/>
+<path class="arh" d="M644.5 297 L648 303 L651.5 297 Z"/>
+<text class="out" x="648" y="316" text-anchor="middle">split</text>
+<text class="out" x="648" y="328" text-anchor="middle">BAMs</text>
+<circle class="stn" cx="708" cy="280" r="5"/>
+<line class="arw" x1="708" y1="289" x2="708" y2="298"/>
+<path class="arh" d="M704.5 297 L708 303 L711.5 297 Z"/>
+<text class="out" x="708" y="316" text-anchor="middle">bigWig</text>
+<circle class="stn" cx="828" cy="280" r="5"/>
+<line class="arw" x1="828" y1="289" x2="828" y2="298"/>
+<path class="arh" d="M824.5 297 L828 303 L831.5 297 Z"/>
+<text class="out" x="828" y="316" text-anchor="middle">h5ad</text>
+<text class="out" x="828" y="328" text-anchor="middle">loom</text>
+<line class="g" x1="116" y1="150" x2="168" y2="150"/>
+<line class="g thin" x1="168" y1="138" x2="578" y2="138"/>
+<line class="g thin" x1="168" y1="150" x2="578" y2="150"/>
+<line class="g thin" x1="168" y1="162" x2="578" y2="162"/>
+<line class="g" x1="578" y1="150" x2="828" y2="150"/>
+<line class="g" x1="828" y1="150" x2="908" y2="211.5"/>
+<line class="g" x1="908" y1="211.5" x2="976" y2="211.5"/>
+<circle class="stn" cx="218" cy="138" r="4.2"/>
+<circle class="stn" cx="218" cy="150" r="4.2"/>
+<circle class="stn" cx="218" cy="162" r="4.2"/>
+<circle class="stn opt" cx="278" cy="138" r="4.2"/>
+<circle class="stn opt" cx="278" cy="150" r="4.2"/>
+<circle class="stn opt" cx="278" cy="162" r="4.2"/>
+<circle class="stn" cx="338" cy="138" r="4.2"/>
+<circle class="stn" cx="338" cy="150" r="4.2"/>
+<circle class="stn" cx="338" cy="162" r="4.2"/>
+<circle class="stn" cx="398" cy="138" r="4.2"/>
+<circle class="stn" cx="398" cy="150" r="4.2"/>
+<circle class="stn" cx="398" cy="162" r="4.2"/>
+<circle class="stn opt" cx="458" cy="138" r="4.2"/>
+<circle class="stn opt" cx="458" cy="150" r="4.2"/>
+<circle class="stn opt" cx="458" cy="162" r="4.2"/>
+<circle class="stn" cx="518" cy="138" r="4.2"/>
+<circle class="stn" cx="518" cy="150" r="4.2"/>
+<circle class="stn" cx="518" cy="162" r="4.2"/>
+<rect class="stn" x="160.0" y="131" width="16" height="38" rx="8.0"/>
+<rect class="stn" x="570.0" y="131" width="16" height="38" rx="8.0"/>
+<line class="arw" x1="578" y1="171" x2="578" y2="180"/>
+<path class="arh" d="M574.5 179 L578 185 L581.5 179 Z"/>
+<text class="out" x="578" y="198" text-anchor="middle">tagged</text>
+<text class="out" x="578" y="210" text-anchor="middle">BAM</text>
+<circle class="stn" cx="648" cy="150" r="5"/>
+<line class="arw" x1="648" y1="159" x2="648" y2="168"/>
+<path class="arh" d="M644.5 167 L648 173 L651.5 167 Z"/>
+<text class="out" x="648" y="186" text-anchor="middle">split</text>
+<text class="out" x="648" y="198" text-anchor="middle">BAMs</text>
+<circle class="stn" cx="708" cy="150" r="5"/>
+<line class="arw" x1="708" y1="159" x2="708" y2="168"/>
+<path class="arh" d="M704.5 167 L708 173 L711.5 167 Z"/>
+<text class="out" x="708" y="186" text-anchor="middle">bigWig</text>
+<circle class="stn" cx="768" cy="150" r="5"/>
+<line class="arw" x1="768" y1="159" x2="768" y2="168"/>
+<path class="arh" d="M764.5 167 L768 173 L771.5 167 Z"/>
+<text class="out" x="768" y="186" text-anchor="middle">fragments</text>
+<circle class="stn" cx="828" cy="150" r="5"/>
+<line class="arw" x1="828" y1="159" x2="828" y2="168"/>
+<path class="arh" d="M824.5 167 L828 173 L831.5 167 Z"/>
+<text class="out" x="828" y="186" text-anchor="middle">h5ad</text>
+<text class="out" x="828" y="198" text-anchor="middle">loom</text>
+<rect class="stn" x="900.0" y="200" width="16" height="30" rx="8.0"/>
+<rect class="stn opt" x="968.0" y="200" width="16" height="30" rx="8.0"/>
+<line class="arw" x1="908" y1="232" x2="908" y2="241"/>
+<path class="arh" d="M904.5 240 L908 246 L911.5 240 Z"/>
+<text class="out" x="908" y="259" text-anchor="middle">h5mu</text>
+<line class="arw" x1="976" y1="232" x2="976" y2="241"/>
+<path class="arh" d="M972.5 240 L976 246 L979.5 240 Z"/>
+<text class="out" x="976" y="259" text-anchor="middle">HTML</text>
+<rect class="box g" x="12" y="126" width="104" height="48" rx="13"/>
+<text class="lbl b" x="64.0" y="147" text-anchor="middle">gDNA</text>
+<text class="sub" x="64.0" y="163" text-anchor="middle">FASTQ pairs</text>
+<rect class="box c" x="12" y="256" width="104" height="48" rx="13"/>
+<text class="lbl b" x="64.0" y="277" text-anchor="middle">cDNA</text>
+<text class="sub" x="64.0" y="293" text-anchor="middle">FASTQ pairs</text>
+<text class="lbl" transform="translate(164 118) rotate(-35)">Split into chunks</text>
+<text class="lbl" transform="translate(216 124) rotate(-35)">Demultiplex</text>
+<text class="lbl" transform="translate(276 124) rotate(-35)">Split by genome</text>
+<text class="lbl" transform="translate(336 124) rotate(-35)">Trim</text>
+<text class="lbl" transform="translate(396 124) rotate(-35)">Align</text>
+<text class="lbl" transform="translate(456 124) rotate(-35)">Cis rescue</text>
+<text class="lbl" transform="translate(516 124) rotate(-35)">Tag</text>
+<text class="lbl" transform="translate(574 118) rotate(-35)">Merge, deduplicate</text>
+<text class="lbl" transform="translate(646 138) rotate(-35)">Split by epitope</text>
+<text class="lbl" transform="translate(706 138) rotate(-35)">Coverage</text>
+<text class="lbl" transform="translate(766 138) rotate(-35)">Fragments</text>
+<text class="lbl" transform="translate(826 138) rotate(-35)">Matrices</text>
+<text class="lbl" transform="translate(906 193) rotate(-35)">MuData</text>
+<text class="lbl" transform="translate(974 193) rotate(-35)">QC report</text>
+<line class="g" x1="640" y1="368" x2="674" y2="368"/>
+<text class="sub" x="686" y="372">gDNA: chromatin, every kit</text>
+<line class="c" x1="640" y1="388" x2="674" y2="388"/>
+<text class="sub" x="686" y="392">cDNA: transcriptome, ChromaPlex-Tx only</text>
+<line class="g thin" x1="640" y1="403" x2="674" y2="403"/>
+<line class="g thin" x1="640" y1="408" x2="674" y2="408"/>
+<line class="g thin" x1="640" y1="413" x2="674" y2="413"/>
+<text class="sub" x="686" y="412">runs per chunk, in parallel</text>
+<line class="g" x1="640" y1="428" x2="674" y2="428"/>
+<circle class="stn opt" cx="657" cy="428" r="5"/>
+<text class="sub" x="686" y="432">only when it applies, or opt-in</text>
+<line class="ref" x1="640" y1="448" x2="674" y2="448"/>
+<text class="sub" x="686" y="452">steers a step; does not flow through it</text>
+</svg>

@@ -1,0 +1,28 @@
+# Unit tests of the epidex Python package, without the container image.
+# They need the image's pinned Python packages and a samtools binary.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: containers/requirements.txt
+      - name: samtools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends samtools
+      - name: Python packages
+        run: pip install -r containers/requirements.txt
+      - name: pytest
+        env:
+          PYTHONPATH: ${{ github.workspace }}/bin
+          PYTHONUTF8: "1"
+        run: python -m pytest -q tests

@@ -1,0 +1,153 @@
+/* ---------------------------------------------------------------------------
+   epidex docs -- theme extras.
+
+   Three jobs:
+     1. the two-column module tables (name | meaning), with the name column
+        code-styled and fixed-width so Input / Output / Parameters blocks line
+        up down the page and across modules;
+     2. ASCII workflow diagrams that must not wrap or reflow;
+     3. making hover-text abbreviations visibly hoverable.
+   --------------------------------------------------------------------------- */
+
+:root {
+  --mabid-name-col: 17rem;
+}
+
+/* -- 1. two-column I/O tables ---------------------------------------------- */
+
+/*  Any table inside a section marked `.io-table` is a two-column
+    name | meaning table. The first column is fixed so that the Input, Output
+    and Parameters tables of one module -- and of every other module -- align
+    on the same boundary.  */
+.io-table table:not([class]) {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.io-table table:not([class]) th:first-child,
+.io-table table:not([class]) td:first-child {
+  width: var(--mabid-name-col);
+  white-space: normal;
+  word-break: break-word;
+}
+
+/*  The name column reads as code without needing backticks in every cell,
+    which keeps the Markdown source scannable.  */
+.io-table table:not([class]) td:first-child {
+  font-family: var(--md-code-font-family);
+  font-size: 0.78rem;
+  font-feature-settings: "kern";
+  color: var(--md-code-hl-name-color);
+  vertical-align: top;
+}
+
+.io-table table:not([class]) td:nth-child(2) {
+  vertical-align: top;
+}
+
+/*  Inline code inside these tables should not double up on background,
+    since the whole column is already code-styled.  */
+.io-table table:not([class]) td:first-child code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+/*  Narrow screens: a fixed 17rem name column would squeeze the meaning
+    column to nothing, so fall back to automatic layout.  */
+@media screen and (max-width: 60em) {
+  .io-table table:not([class]) {
+    table-layout: auto;
+  }
+  .io-table table:not([class]) th:first-child,
+  .io-table table:not([class]) td:first-child {
+    width: auto;
+  }
+}
+
+/* -- 2. ASCII diagrams ------------------------------------------------------ */
+
+/*  Workflow diagrams are wide by nature. Scroll them rather than wrap them:
+    a wrapped ASCII diagram is unreadable, and these exist to be traced by eye
+    (and redrawn in Illustrator).  */
+.ascii-diagram pre,
+.ascii-diagram code {
+  white-space: pre;
+  line-height: 1.35;
+  font-size: 0.68rem;
+  letter-spacing: 0;
+  tab-size: 4;
+}
+
+/*  pymdownx puts the class ON the .highlight wrapper
+    (`class="language-text ascii-diagram highlight"`), so match both that and
+    a wrapping element.  */
+.ascii-diagram.highlight pre,
+.ascii-diagram .highlight pre {
+  overflow-x: auto;
+}
+
+/* -- 3. abbreviation hover text -------------------------------------------- */
+
+/*  Material's `content.tooltips` feature renders abbr titles as styled hover
+    cards. The dotted underline is what tells a reader there is something to
+    hover over in the first place; without it the feature is invisible.  */
+abbr[title] {
+  text-decoration: none;
+  border-bottom: 1px dotted var(--md-accent-fg-color);
+  cursor: help;
+}
+
+/* -- misc ------------------------------------------------------------------ */
+
+/*  Wide reference tables (SAM tags, parameters) benefit from a slightly
+    smaller body size; they are scanned, not read.  */
+.dense table:not([class]) {
+  font-size: 0.72rem;
+}
+
+/*  Figure placeholders: make it obvious at a glance which images are still
+    stand-ins waiting for the real Illustrator artwork.  */
+img[src*="placeholder"] {
+  border: 1px dashed var(--md-default-fg-color--lighter);
+  border-radius: 4px;
+  background: var(--md-code-bg-color);
+}
+
+/*  Give the three nav tabs a little more presence, since the whole site is
+    organised around them.  */
+.md-tabs__link {
+  font-weight: 600;
+  opacity: 0.85;
+}
+.md-tabs__link--active {
+  opacity: 1;
+}
+
+/* ---- Workflow diagram (includes/workflow-diagram.svg, make_workflow_diagram.py) ----
+ * Inline SVG, so it can follow the theme: text, stations and the grey inputs
+ * take the theme's own colours; the two lines get a lighter tone on slate. */
+.metro { overflow-x: auto; margin: 1.2em 0 1.6em; }
+.metro svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.metro text { font-family: var(--md-text-font-family, Roboto), Helvetica, Arial, sans-serif; }
+.metro .lbl { fill: var(--md-default-fg-color); font-size: 13px; }
+.metro .b { font-weight: 600; }
+.metro .sub, .metro .out { fill: var(--md-default-fg-color--light); font-size: 11px; }
+.metro line { stroke-linecap: round; }
+.metro .g { stroke: #a50040; stroke-width: 6; }
+.metro .c { stroke: #006eaf; stroke-width: 6; }
+.metro .thin { stroke-width: 3; }
+.metro .ref { stroke: var(--md-default-fg-color--lighter); stroke-width: 2; stroke-dasharray: 5 4; fill: none; }
+.metro .stn { fill: var(--md-default-bg-color); stroke: var(--md-default-fg-color--light); stroke-width: 2; }
+.metro .opt { stroke-dasharray: 3 2; }
+.metro .box { fill: var(--md-default-bg-color); stroke-width: 2.5; }
+.metro .box.g { stroke: #a50040; }
+.metro .box.c { stroke: #006eaf; }
+.metro .box.ref { stroke: var(--md-default-fg-color--lighter); stroke-dasharray: none; }
+.metro .arw { stroke: var(--md-default-fg-color--light); stroke-width: 1.5; }
+.metro .arh { fill: var(--md-default-fg-color--light); }
+[data-md-color-scheme="slate"] .metro .g,
+[data-md-color-scheme="slate"] .metro .box.g { stroke: #f0568c; }
+[data-md-color-scheme="slate"] .metro .c,
+[data-md-color-scheme="slate"] .metro .box.c { stroke: #4aa8ff; }

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# epidex -- start a run from its configuration workbook.
+#
+#   epidex run EXP001_config.xlsx --input DIR --outdir DIR   check the workbook, start Nextflow
+#   epidex run EXP001_config.xlsx --dry-run       check it and print the command only
+#   epidex run EXP001_config.xlsx -- -resume      anything after -- goes to nextflow run
+#   epidex report EXP001_config.xlsx --outdir DIR render the report again from the Report sheet
+#   epidex workbook EXP001_config.xlsx            add/refresh the Site, Pipeline settings and Report sheets
+#
+# The workbook is read with the host's python3 when it has openpyxl, and with
+# the pipeline image otherwise, so nothing needs installing besides Nextflow
+# and Apptainer. Nextflow itself always runs on the host.
+set -euo pipefail
+# File and sample names are UTF-8 (a sample like 7x3µg). On a host whose
+# locale is not, Python would read them as Latin-1 and fail to match the
+# workbook to its FASTQs. A value the user set is kept.
+export PYTHONUTF8="${PYTHONUTF8:-1}"
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+launcher() {
+  if python3 -c 'import openpyxl' 2>/dev/null; then
+    PYTHONPATH="$here/bin${PYTHONPATH:+:$PYTHONPATH}" python3 -m epidex.launcher --pipeline-dir "$here" "$@"
+    return
+  fi
+  # The image of this pipeline version (manifest.version in nextflow.config).
+  local version
+  version="$(sed -n "s/^ *version *= *'\([0-9.]*\)'.*/\1/p" "$here/nextflow.config" | head -1)"
+  local image="${EPIDEX_IMAGE:-$here/epidex-${version}.sif}"
+  [[ -f "$image" || "$image" == *://* ]] || image=""
+  local runtime
+  runtime="$(command -v apptainer || command -v singularity || true)"
+  if [[ -z "$image" || -z "$runtime" ]]; then
+    echo "epidex: needs python3 with openpyxl, or apptainer/singularity and the pipeline image" >&2
+    exit 1
+  fi
+  # Bind the top-level directory of everything named on the command line, of
+  # the pipeline and of the working directory (/groups, /home, /data, ...).
+  local binds=() root
+  for p in "$here" "$PWD" "$@" ${EPIDEX_BINDS:-}; do
+    [[ -e "$p" ]] || continue
+    root="/$(readlink -f "$p" | cut -d/ -f2)"
+    [[ " ${binds[*]} " == *" -B $root "* ]] || binds+=(-B "$root")
+  done
+  "$runtime" exec "${binds[@]}" "$image" env PYTHONPATH="$here/bin" \
+    python -m epidex.launcher --pipeline-dir "$here" "$@"
+}
+
+# Whether the launcher's own help was asked for (before any "--", after which
+# the arguments belong to nextflow): help is printed, never executed.
+wants_help() {
+  local a
+  for a in "$@"; do
+    [[ "$a" == "--" ]] && return 1
+    [[ "$a" == "-h" || "$a" == "--help" ]] && return 0
+  done
+  return 1
+}
+
+# The report's render job is submitted (or run) from the host, like Nextflow:
+# the launcher may itself be running in the image, which has no sbatch.
+if [[ "${1:-}" == "report" && " $* " != *" --dry-run "* ]] && ! wants_help "$@"; then
+  shift
+  cmd="$(launcher report --print-command "$@")" || exit $?
+  [[ -n "$cmd" ]] || exit 1
+  echo "$cmd" >&2
+  exec bash -c "$cmd"
+fi
+
+if [[ "${1:-}" == "run" && " $* " != *" --dry-run "* ]] && ! wants_help "$@"; then
+  shift
+  out="$(launcher run --print-command "$@")" || exit $?
+  mapfile -t cmd <<< "$out"
+  [[ -n "$out" && ${#cmd[@]} -gt 0 ]] || exit 1
+  echo "${cmd[*]}" >&2
+  exec "${cmd[@]}"
+fi
+launcher "$@"

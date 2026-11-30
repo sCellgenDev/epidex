@@ -1,0 +1,56 @@
+# Reference presets for the MAbID reports.
+#
+# One row per reference set. Everything is optional: a report given no presets
+# file, or a genome or sample with no rows, renders without the reference
+# panels (the correlation between the run's own tracks is always drawn).
+#
+# genome           must match the reference name in the pipeline output path
+#                  (the directory under outs/), e.g. hg38, mm10.
+# sample           the sample the row applies to. Blank applies it to every
+#                  sample on that genome: genome features suit every sample, a
+#                  cell-type reference only its own (e.g. mESCs).
+# label            what the figures call this reference set.
+# epitope          the epitope it is compared against, used for colour and for
+#                  pairing a reference track with the matching sample tracks.
+#                  Leave blank for a set that is not one epitope (genome
+#                  features, expressed genes): it is then used for every
+#                  epitope's tornado plot.
+# bam              aligned reads for the reference. Gives the published FRiP
+#                  line in the FRiP panels (read-based, primary mapped reads).
+#                  A row without one borrows the BAM of the row with its epitope.
+# bed              peak, domain or feature regions: a FRiP peak set and/or a
+#                  tornado region set.
+# bigwig           coverage track: drawn in the correlation, the browser tracks
+#                  and the tornado plots of its epitope.
+# anchor           how the tornado plots place the bed regions: center (peaks),
+#                  start (strand-aware, for TSSs) or scale (genes and domains,
+#                  scaled to a common body length). Default center. Strand is
+#                  taken from the BED's sixth column where it has one.
+# flank, body, bin tornado window for this set: bp either side, the scaled body
+#                  length (scale only) and the matrix bin. Blank falls back to
+#                  tornado_flank, tornado_body and tornado_bin_size.
+# use_frip         include this row's `bed` as a FRiP peak set.
+# use_correlation  include this row's `bigwig` in the correlation heatmap.
+# use_tracks       draw this row's `bigwig` in the genome browser figures; a row
+#                  with a `bed` and no `bigwig` is drawn as a feature row (its
+#                  regions as marks) under the coverage tracks instead.
+# use_tornado      use this row's `bed` as a tornado region set.
+#
+# Contig names may be UCSC (chr1) or Ensembl (1); they are matched either way.
+# Paths that do not exist on this machine are reported once and dropped, so one
+# presets file can be shared across projects.
+#
+# The paths below are examples. presets/notebook_references.csv is a working
+# file for the references in references/notebook_references.
+genome,sample,label,epitope,bam,bed,bigwig,anchor,flank,body,bin,use_frip,use_correlation,use_tracks,use_tornado
+hg38,,H3K27ac,H3K27ac,/path/to/refs/bams/H3K27ac_ENCFF542DVQ.bam,/path/to/refs/beds/H3K27ac_ENCFF519QMV.bed,/path/to/refs/bigwigs/H3K27ac_ENCFF477QZK-ENCFF542DVQ_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+hg38,,H3K27me3,H3K27me3,/path/to/refs/bams/H3K27me3_ENCFF655DRS.bam,/path/to/refs/beds/H3K27me3_ENCFF276FGU.bed,/path/to/refs/bigwigs/H3K27me3_ENCFF655DRS-ENCFF891APM_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+hg38,,H3K36me3,H3K36me3,/path/to/refs/bams/H3K36me3_ENCFF579LTZ.bam,/path/to/refs/beds/H3K36me3_ENCFF362DZS.bed,/path/to/refs/bigwigs/H3K36me3_ENCFF579LTZ-ENCFF747LTE_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+hg38,,H3K4me1,H3K4me1,/path/to/refs/bams/H3K4me1_ENCFF231ZUY.bam,/path/to/refs/beds/H3K4me1_ENCFF158GBZ.bed,/path/to/refs/bigwigs/H3K4me1_ENCFF048BTS-ENCFF231ZUY_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+hg38,,H3K4me3,H3K4me3,/path/to/refs/bams/H3K4me3_ENCFF969JVW.bam,/path/to/refs/beds/H3K4me3_ENCFF680CYO.bed,/path/to/refs/bigwigs/H3K4me3_ENCFF969JVW-ENCFF745IUU_10kb.bw,center,,,,TRUE,TRUE,TRUE,TRUE
+hg38,,H3K9me3,H3K9me3,/path/to/refs/bams/H3K9me3_ENCFF157VZO.bam,/path/to/refs/beds/H3K9me3_ENCFF925BSH.bed,/path/to/refs/bigwigs/H3K9me3_ENCFF284BAT_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+hg38,,top 10% expressed genes,,,/path/to/refs/beds/10pTX_top10pct_expressed_genes.bed,,scale,,,,TRUE,FALSE,FALSE,TRUE
+mm10,,H3K27ac,H3K27ac,,/path/to/refs/beds/mm10_H3K27ac.bed,/path/to/refs/bigwigs/mm10_H3K27ac_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+mm10,,H3K27me3,H3K27me3,,/path/to/refs/beds/mm10_H3K27me3.bed,/path/to/refs/bigwigs/mm10_H3K27me3_10kb.bw,center,,,,TRUE,TRUE,TRUE,FALSE
+mm10,,chromHMM Polycomb,H3K27me3,,/path/to/refs/beds/mESC_E14_PCD_nonBlacklist.bed,,scale,,,,TRUE,FALSE,FALSE,FALSE
+mm10,,chromHMM transcribed,H3K36me3,,/path/to/refs/beds/mESC_E14_K36_nonBlacklist.bed,,scale,,,,TRUE,FALSE,FALSE,FALSE
