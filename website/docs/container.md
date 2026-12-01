@@ -55,7 +55,7 @@ file is used, and a missing one is an error.
 ## Ahead of time, or by hand
 
 ```bash
-cd <pipeline_dir>
+cd epidex/
 containers/download_image.sh                     # the same download and check, now
 containers/download_image.sh --dest /shared/images/epidex-0.3.0.sif   # somewhere else
 ```
@@ -97,7 +97,7 @@ From the pipeline directory, on the machine (or cluster) that will run the
 pipeline:
 
 ```bash
-cd <pipeline_dir>
+cd epidex/
 containers/build_image.sh
 ```
 
@@ -107,9 +107,9 @@ containers/build_image.sh
   and the Debian mirrors. On a cluster, build on a node that has both; a login
   node usually does.
 - **Takes:** 10 to 30 minutes. It compiles htslib, samtools, minimap2 and STAR.
-- **Scratch:** about 10 GB, in `<pipeline_dir>/.container_cache/tmp` by default.
+- **Scratch:** about 10 GB, in `epidex/.container_cache/tmp` by default.
   Set `APPTAINER_TMPDIR` to put it elsewhere, but not on a small `/tmp`.
-- **Writes:** `<pipeline_dir>/epidex-<version>.sif`, about 450 MB. The
+- **Writes:** `epidex/epidex-<version>.sif`, about 450 MB. The
   version comes from `nextflow.config`; `--version X` overrides it. An
   existing image of that name is replaced.
 
@@ -129,7 +129,7 @@ Run it as a job on a node with network access instead:
 
 ```bash
 sbatch -c 4 --mem 16G -t 2:00:00 -o build_image.log \
-    --wrap "cd <pipeline_dir> && containers/build_image.sh"
+    --wrap "cd epidex/ && containers/build_image.sh"
 ```
 
 ### After changing the code
@@ -164,12 +164,12 @@ Any of these works, and the first one found wins (see the order above):
 ```bash
 epidex workbook EXP001_config.xlsx --set container_image=/shared/images/epidex-0.3.0.sif   # on the Site sheet
 export EPIDEX_IMAGE=/shared/images/epidex-0.3.0.sif                                         # for every run
-nextflow run <pipeline_dir> ... --container_image /shared/images/epidex-0.3.0.sif           # Nextflow directly
+nextflow run epidex/ ... --container_image /shared/images/epidex-0.3.0.sif           # Nextflow directly
 ```
 
 A local `.sif` is used as it is: nothing is pulled, unpacked or cached. A
 `docker://` or `oras://` address is pulled once, by the Nextflow head job,
-into `<pipeline_dir>/.container_cache`; see
+into `epidex/.container_cache`; see
 ["no space left on device"](#no-space-left-on-device-when-jobs-start) before
 using one.
 
@@ -290,7 +290,7 @@ nothing is pulled and nothing is unpacked. If you do pull:
 
 2. **Give the cache somewhere with room that every node sees.** The
    `singularity`/`apptainer` profiles set `cacheDir` to
-   `<pipeline_dir>/.container_cache`; the head job pulls into it once and the
+   `epidex/.container_cache`; the head job pulls into it once and the
    tasks read the `.sif` from there. (`libraryDir` is deliberately not set:
    Nextflow fails if that directory does not exist, even for a local `.sif`.)
    Move it with an environment variable in the launching shell:

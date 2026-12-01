@@ -68,8 +68,14 @@ class References {
 
     /** Extensions searched inside a reference directory, in preference order. */
     static final List<String> FASTA_GLOBS     = ['*.fa.gz', '*.fasta.gz', '*.fa', '*.fasta']
-    static final List<String> GTF_GLOBS       = ['*.gtf.gz', '*.gtf']
+    // A GTF is preferred; a GFF3 is converted to one on first use (GFF_TO_GTF).
+    static final List<String> GTF_GLOBS       = ['*.gtf.gz', '*.gtf', '*.gff3.gz', '*.gff3', '*.gff.gz', '*.gff']
     static final List<String> BLACKLIST_GLOBS = ['*blacklist*.bed.gz', '*blacklist*.bed']
+
+    /** Whether an annotation is GFF (converted to GTF before use) rather than GTF. */
+    static boolean isGff(Object annotation) {
+        return annotation && (annotation.toString() ==~ /(?i).*\.gff3?(\.gz)?$/)
+    }
 
     /**
      * Resolve `params.genomes` into one entry per reference.
@@ -262,7 +268,7 @@ class References {
             throw new IllegalArgumentException(
                 "genome '${name}': no FASTA in ${directory} (looked for ${FASTA_GLOBS.join(', ')})")
         }
-        def gtf = params.gtf ?: onlyMatch(directory, GTF_GLOBS, name, 'GTF')
+        def gtf = params.gtf ?: onlyMatch(directory, GTF_GLOBS, name, 'GTF or GFF3')
         def blacklist = resolveBlacklist(params.blacklist, name)
             ?: onlyMatch(directory, BLACKLIST_GLOBS, name, 'blacklist')
         return [name: name, fasta: fasta, gtf: gtf, blacklist: blacklist]

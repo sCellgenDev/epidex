@@ -47,7 +47,7 @@ more detail, with the output tree.
 | | |
 |---|---|
 | **Input** | One `.xlsx` workbook per experiment, plus a `gDNA/` and optional `cDNA/` directory of FASTQ pairs |
-| **Reference** | A FASTA per genome (bgzipped or plain gzip), optionally a GTF and a blacklist |
+| **Reference** | A FASTA per genome (bgzipped or plain gzip), optionally a GTF or GFF3 and a blacklist |
 | **Kits** | `ChromaPlex` (single cell), `ChromaPlex-Tx` (single cell plus transcriptome), `bulkMAbID` (bulk) |
 | **Genomes per run** | One or several. Reads are routed to their own reference *before* alignment; wells holding two species are aligned to both and called per cell |
 | **Aligners** | minimap2 for gDNA (paired-end by default), STAR for cDNA |

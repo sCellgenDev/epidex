@@ -72,6 +72,10 @@ theme:
 extra_css:
   - stylesheets/extra.css
 
+#  The run-command builder on the Quick start; plain script, no dependencies.
+extra_javascript:
+  - javascripts/command-builder.js
+
 markdown_extensions:
   - abbr                       # *[DPM]: ... definitions become hover tooltips
   - admonition

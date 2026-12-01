@@ -491,7 +491,7 @@ axolotl assembly has; BAI cannot address them.
 | Parameter | Default | |
 |---|---|---|
 | `fasta` | `null` | Single-reference shorthand, equivalent to `genomes = '<path>'` |
-| `gtf` | `null` | GTF override. Normally discovered inside the reference directory; set this only for a single-reference run, where it applies to that one |
+| `gtf` | `null` | Annotation override, GTF or GFF3 (a GFF3 is converted to GTF on first use). Normally discovered inside the reference directory; set this only for a single-reference run, where it applies to that one |
 | `default_genome_name` | `'genome'` | Name given to the single reference when it was supplied as a bare path rather than a name; it appears in `meta.genome` and so in output paths |
 
 ### Completion email
@@ -752,7 +752,7 @@ directory) — the single pipeline image. `containers/download_image.sh` and
 older checkout never runs a newer image, or the reverse; a missing image stops
 the run before any task with a message saying which file it expected. Point it elsewhere for an image kept outside the pipeline (a path), or
 at a `docker://`, `oras://` or `https://` URI to have the head job pull it once
-into `<pipeline_dir>/.container_cache` (override with `NXF_APPTAINER_CACHEDIR`
+into `epidex/.container_cache` (override with `NXF_APPTAINER_CACHEDIR`
 / `NXF_SINGULARITY_CACHEDIR`). That cache must be on storage every node sees:
 a node-local `/tmp` would make every job pull and unpack the image again, which
 is what filled the 10 GB job tmp space in the old pipeline.
@@ -825,7 +825,9 @@ igenomes. Everything the pipeline needs is in the repository.
 plain reference: config statements interpolate as the file is parsed, so a
 bare `params.container_image` would freeze the default and silently ignore an
 override from the site config or the command line. Evaluated per task, it
-sees the resolved value. Every process runs in the single pipeline image, with
+sees the resolved value. It checks `params.containsKey('container_image')`
+first: Nextflow also evaluates it once while setting up the session, before
+the params exist, and would otherwise warn about an undefined parameter. Every process runs in the single pipeline image, with
 `bash -euo pipefail`.
 
 **`workDir`** sits beside the output directory — `<parent of outdir>/work` —

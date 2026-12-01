@@ -17,6 +17,7 @@ for each kind of experiment in [Examples](examples.md).
 ```bash
 epidex run EXP001_config.xlsx --input /data/EXP001 --outdir /data/EXP001/results
 epidex run EXP001_config.xlsx --dry-run          # check everything, start nothing
+epidex run EXP001_config.xlsx --mapq_threshold 20   # any pipeline parameter, this run only
 epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow run
 ```
 
@@ -25,7 +26,9 @@ epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow 
 | `--input DIR` | The directory holding `gDNA/` (and `cDNA/`). Default: the workbook's directory, unless the Pipeline settings sheet names one |
 | `--outdir DIR` | Where the results go. Default: `<input>/results`, unless the sheet names one |
 | `--dry-run` | Check the workbook, the FASTQs and the genomes; print the Nextflow command; start nothing |
-| `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins: `-- -resume`, `-- -profile slurm,apptainer,test` |
+| `--<parameter> VALUE` | Any [pipeline parameter](modules/parameters.md), for this run only; it overrides the workbook: `--reference_dir /refs`, `--gdna_read_mode r1`. A misspelt one is refused, with the closest name suggested |
+| `--<Site setting> VALUE` | Any Site sheet setting, for this run only: `--profile local`, `--container_engine docker`, `--slurm_queue long`, `--max_cpus 16`, `--max_memory '64 GB'`, `--max_time 2d`, `--work_dir DIR` |
+| `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins. Nextflow's own options (one dash) go here: `-- -resume`, `-- -profile slurm,apptainer,test` |
 
 The launcher reads the workbook, checks it and the FASTQs it points at, makes
 sure the image is there (the first run
@@ -33,6 +36,86 @@ sure the image is there (the first run
 to `<outdir>/pipeline_info/workbook_params.json`, and starts Nextflow on the
 host. It reads the workbook with the host's `python3` when that has
 `openpyxl`, and inside the image otherwise.
+
+### Where to start it
+
+Nextflow keeps running for as long as the run does, hours or for a large
+library days, and the run stops when Nextflow stops. Start it somewhere that
+outlives your terminal. With the Site sheet's `profile` set to `slurm`,
+Nextflow itself does little: it submits every task as a job of its own and
+waits for them.
+
+=== "Job wrap"
+
+    The way to run on a cluster: Nextflow runs in a small Slurm job of its
+    own (`sbatch --wrap`) and submits the tasks from there. Set `profile`
+    to `slurm` on the Site sheet.
+
+    ```bash
+    cd /data/EXP001
+    sbatch -J EXP001 -c 2 --mem 8G -t 3-00:00:00 -o epidex_%j.log \
+        --wrap "epidex run EXP001_config.xlsx"
+    ```
+
+    | | |
+    |---|---|
+    | Follow it | `tail -f epidex_<jobid>.log` |
+    | See its jobs | `squeue -u $USER` |
+    | Stop it | `scancel <jobid>` of this job: Nextflow then cancels the jobs it submitted |
+    | Resume it | Submit again with `-- -resume` at the end of the `--wrap` command |
+
+    `sbatch` passes your current environment on to the job, so activate
+    whatever provides `epidex`, `nextflow` and `apptainer` before submitting.
+    If your cluster does not pass it on, load it in the job itself:
+    `--wrap "source ~/.bashrc; micromamba activate epidex; epidex run ..."`, or
+    `module load nextflow apptainer; epidex run ...`.
+
+    `-t` is the longest the whole run may take; `sinfo -o "%P %l"` shows each
+    partition's limit. With `profile` set to `local` instead, every task runs
+    inside this one job: then ask for what the whole run needs (for example
+    `-c 16 --mem 64G`) and set `max_cpus` and `max_memory` to match.
+
+=== "screen"
+
+    ```bash
+    cd /data/EXP001
+    screen -S EXP001
+    epidex run EXP001_config.xlsx
+    ```
+
+    | | |
+    |---|---|
+    | Detach (the run continues) | ++ctrl+a++ then ++d++ |
+    | Reattach | `screen -r EXP001` |
+    | List sessions | `screen -ls` |
+    | Close the session | `exit`, once the run has finished |
+
+    The session lives on the machine you started it on; reattach from that
+    machine.
+
+=== "Local (foreground)"
+
+    ```bash
+    cd /data/EXP001
+    epidex run EXP001_config.xlsx
+    ```
+
+    The run lives in this terminal: closing it, or losing the connection,
+    stops the run (start it again with `-- -resume`). Fine for a test, or on
+    a laptop with `profile` set to `local-small`. To keep it running after you
+    log out without `screen`, send it to the background with its
+    output in a log:
+
+    ```bash
+    nohup epidex run EXP001_config.xlsx > epidex.log 2>&1 &
+    tail -f epidex.log
+    ```
+
+On a cluster, `screen` and the foreground both keep Nextflow on the
+node you are logged in to. A login node often limits or ends long-running
+processes, and a session inside an interactive job (`srun --pty`, `salloc`)
+ends with that job, taking the run with it. The job wrap is the safe choice
+there.
 
 ### Where settings come from
 
@@ -110,30 +193,19 @@ The Site sheet's `profile` and `container_engine` choose the Nextflow profiles
 
 ## On this machine
 
-Set `profile` to `local`, or `local-small` on a laptop, and run in the
-foreground, ideally inside `screen` or `tmux`:
-
-```bash
-epidex run EXP001_config.xlsx --outdir /data/EXP001/results
-```
+Set `profile` to `local`, or `local-small` on a laptop, and start the run in
+`screen` or the foreground (see [Where to start it](#where-to-start-it)).
 
 On a shared interactive node, set `max_cpus` and `max_memory` to what your
 session was given: Nextflow otherwise sees the whole node.
 
 ## On a Slurm cluster
 
-Set `profile` to `slurm`. Nextflow itself then runs for as long as the run
-does (hours to days) and submits each task as a job, so start Nextflow in a
-small job of its own rather than on the login node:
-
-```bash
-sbatch -c 2 --mem 8G -t 3-00:00:00 -o epidex_%j.log --wrap \
-    "module load nextflow apptainer; epidex run /data/EXP001/EXP001_config.xlsx --outdir /data/EXP001/results"
-```
-
-Replace the `module load` with whatever provides `nextflow` and `apptainer`
-on your cluster, for example `micromamba activate epidex`. Follow progress in
-the log, or with `squeue -u $USER`.
+Set `profile` to `slurm`. Nextflow then submits each task as a job and runs
+itself for as long as the run does, so start it in a small job of its own
+rather than on the login node: the **Job wrap** tab under
+[Where to start it](#where-to-start-it) has the command, and how to follow,
+stop and resume it.
 
 Where things go:
 
@@ -223,7 +295,7 @@ barnyard wells is not aligned yet.
 it. The pipeline can be started without the launcher too:
 
 ```bash
-nextflow run <pipeline_dir> \
+nextflow run epidex/ \
     -profile slurm,apptainer \
     --config /data/EXP001/EXP001_config.xlsx \
     --input  /data/EXP001 \

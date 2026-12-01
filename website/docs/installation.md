@@ -29,7 +29,7 @@ git clone https://github.com/scellgendev/epidex.git
 The clone holds the pipeline, its launcher `epidex` and the workbook
 templates. It holds no test data and no references. The `website/` directory
 is the source of this site and is not needed to run anything. The rest of
-this documentation writes `<pipeline_dir>` for the clone.
+this documentation writes `epidex/` for the clone, wherever you put it.
 
 Put the launcher on your `PATH`, so `epidex` works from any directory, in
 Slurm jobs too:
@@ -73,7 +73,7 @@ keeps working from anywhere. Check with `command -v epidex`.
     or load the cluster's module.
 
     ```bash
-    micromamba create -f <pipeline_dir>/environment.yml     # or: conda env create -f ...
+    micromamba create -f epidex/environment.yml     # or: conda env create -f ...
     micromamba activate epidex
     nextflow -version
     ```
@@ -124,7 +124,7 @@ Do something only in these cases, and before the first run:
     `apptainer build --fakeroot`:
 
     ```bash
-    cd <pipeline_dir>
+    cd epidex/
     containers/build_image.sh            # writes epidex-0.3.0.sif next to main.nf
     ```
 
@@ -137,7 +137,7 @@ Do something only in these cases, and before the first run:
     login node:
 
     ```bash
-    cd <pipeline_dir>
+    cd epidex/
     containers/download_image.sh         # the same download and checksum check
     ```
 
@@ -166,7 +166,7 @@ run that uses the genome, and cached in `<reference_dir>/<genome>/index/` for
 every later run. UCSC (`chr1`) and Ensembl (`1`) contig names both work
 ([Configuration options](configuration.md#contig-naming-ucsc-or-ensembl-either-way)).
 
-Each genome directory must hold **exactly one** FASTA, **at most one** GTF and
+Each genome directory must hold **exactly one** FASTA, **at most one** GTF (or GFF3) and
 **at most one** `*blacklist*.bed[.gz]`. Two candidates is an error that names
 them, not a guess. To add a genome, add a directory.
 
@@ -221,35 +221,42 @@ epidex --help
 The image, once a run has downloaded it (or you built it):
 
 ```bash
-apptainer exec <pipeline_dir>/epidex-0.3.0.sif epidex-demux --help > /dev/null && echo "image OK"
+apptainer exec epidex/epidex-0.3.0.sif epidex-demux --help > /dev/null && echo "image OK"
 ```
 
 The launcher, with one of the example workbooks and two empty placeholder
-FASTQs. `--dry-run` checks the workbook and the files, prints the Nextflow
-command and starts nothing (it also says whether the image will be
-downloaded):
+FASTQs. `--dry-run` checks the workbook, the files and the references, prints
+the Nextflow command and starts nothing (it also says whether the image will
+be downloaded). The example names `hg38`, so the reference directory needs
+`hg38/` with its FASTA (step 4). From the directory that holds `epidex/`:
 
 ```bash
-mkdir -p /tmp/epidex-check/gDNA && cd /tmp/epidex-check
-cp <pipeline_dir>/assets/workbooks/examples/ChromaPlex_one-genome_EXP001.xlsx .
+mkdir -p /tmp/epidex-check/gDNA
+cp epidex/assets/workbooks/examples/ChromaPlex_one-genome_EXP001.xlsx /tmp/epidex-check/
+cd /tmp/epidex-check
 touch gDNA/EXP001_S1_L001_R1_001.fastq.gz gDNA/EXP001_S1_L001_R2_001.fastq.gz
-epidex run ChromaPlex_one-genome_EXP001.xlsx --dry-run
+epidex run ChromaPlex_one-genome_EXP001.xlsx --dry-run --reference_dir /path/to/references
 ```
 
-It ends with the command it would run:
+It lists the files each genome will use, and ends with the command it would
+run:
 
 ```text
 NOTE: genomes from the workbook: hg38
 NOTE: 1 FASTQ pair(s) found and matched to the workbook
-nextflow run <pipeline_dir> -params-file /tmp/epidex-dry-run-.../workbook_params.json -profile apptainer,slurm
+NOTE: genome hg38: /path/to/references/hg38/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz | annotation: none | blacklist: none | index: built on first use
+nextflow run /path/to/epidex -params-file /tmp/epidex-dry-run-.../workbook_params.json -profile apptainer,slurm --reference_dir /path/to/references
 ```
+
+An `ERROR` instead says what is missing: no `reference_dir`, or a genome
+without its directory or its FASTA. epidex never downloads a reference.
 
 Next: the [Quick start](quickstart.md).
 
 ## Updating
 
 ```bash
-cd <pipeline_dir>
+cd epidex/
 git pull
 ```
 

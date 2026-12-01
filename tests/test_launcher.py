@@ -104,9 +104,10 @@ def test_restyling_keeps_the_parse(tmp_path):
 def test_run_options(monkeypatch, tmp_path):
     seen = {}
 
-    def fake_prepare(workbook, pipeline_dir, input_dir=None, outdir=None):
+    def fake_prepare(workbook, pipeline_dir, input_dir=None, outdir=None, site_overrides=None):
         seen.update(input=input_dir, outdir=outdir)
-        return launcher.Launch(params={"outdir": str(tmp_path)}, profile="apptainer",
+        return launcher.Launch(params={"outdir": str(tmp_path), "fasta": "/genome.fa"},
+                               profile="apptainer",
                                work_dir=None, notes=[])
 
     monkeypatch.setattr(launcher, "prepare", fake_prepare)
@@ -225,3 +226,129 @@ def test_epidex_report_command(tmp_path):
     assert any("present, reused" in note for note in notes)
     with pytest.raises(FileNotFoundError, match="outs"):
         launcher.report_command(wb, PIPELINE, str(tmp_path / "nothing"), "local")
+
+
+def test_check_references(tmp_path):
+    """Named genomes need reference_dir; each must be a directory with one
+    FASTA. Nothing is ever downloaded, and the dry run says so up front."""
+    wb = tmp_path / "book.xlsx"
+    check = launcher.check_references
+
+    notes, errors = check({"genomes": "hg38,mm10"}, [], wb)
+    assert not notes and len(errors) == 1
+    assert "reference_dir is not set" in errors[0] and "does not download" in errors[0]
+    assert "epidex workbook book.xlsx --set reference_dir=" in errors[0]
+
+    # set elsewhere, where the launcher cannot see: trusted, with a note
+    notes, errors = check({"genomes": "hg38"}, ["--site_config", "site.config"], wb)
+    assert not errors and "--site_config must set it" in notes[0]
+
+    refs = tmp_path / "refs"
+    (refs / "hg38" / "index").mkdir(parents=True)
+    (refs / "hg38" / "hg38.fa.gz").write_bytes(b"")
+    (refs / "hg38" / "genes.gtf.gz").write_bytes(b"")
+    (refs / "hg38" / "index" / "genome.mmi").write_bytes(b"")
+    (refs / "mm39").mkdir()
+    (refs / "mm39" / "a.fa.gz").write_bytes(b"")
+    (refs / "mm39" / "b.fa.gz").write_bytes(b"")
+    (refs / "empty").mkdir()
+
+    notes, errors = check({"genomes": "hg38", "reference_dir": str(refs)}, [], wb)
+    assert not errors
+    assert "hg38.fa.gz" in notes[0] and "annotation: genes.gtf.gz" in notes[0]
+    assert "blacklist: none" in notes[0] and "index: reused" in notes[0]
+
+    # the reference_dir after -- counts as well
+    notes, errors = check({"genomes": "mm10,mm39,empty"}, ["--reference_dir", str(refs)], wb)
+    assert len(errors) == 3 and not notes
+    assert "no directory" in errors[0] and "genomes in" in errors[0] and "hg38" in errors[0]
+    assert "2 files match '*.fa.gz'" in errors[1]
+    assert "no FASTA" in errors[2]
+
+    # paths are used as they are; no reference at all is an error
+    assert check({"genomes": str(refs / "hg38" / "hg38.fa.gz")}, [], wb) == ([], [])
+    assert "does not exist" in check({"genomes": str(tmp_path / "x.fa")}, [], wb)[1][0]
+    assert "no reference genome" in check({}, [], wb)[1][0]
+    assert check({"fasta": "/some/genome.fa"}, [], wb) == ([], [])
+    assert check({}, ["-c", "my.config"], wb) == ([], [])
+
+
+def test_pipeline_params_without_separator(monkeypatch, tmp_path, capsys):
+    """`epidex run X.xlsx --reference_dir DIR`: the pipeline's own parameters
+    need no `--`; anything else unknown is still refused, with a hint."""
+    names = launcher.pipeline_parameter_names(PIPELINE)
+    assert {"reference_dir", "genomes", "keep_intermediates", "container_image"} <= names
+
+    split = launcher.split_pipeline_params
+    keep, params = split(["run", "--reference_dir", "/refs", "wb.xlsx", "--dry-run",
+                          "--mapq_threshold=10", "--keep_intermediates", "--outdir", "/o"], names)
+    assert keep == ["run", "wb.xlsx", "--dry-run", "--outdir", "/o"]
+    assert params == ["--reference_dir", "/refs", "--mapq_threshold=10", "--keep_intermediates"]
+    assert split(["--max_motif_distance_upstream", "-2"], names | {"max_motif_distance_upstream"}
+                 )[1] == ["--max_motif_distance_upstream", "-2"]
+
+    seen = {}
+
+    def fake_prepare(workbook, pipeline_dir, input_dir=None, outdir=None, site_overrides=None):
+        seen["workbook"] = workbook
+        return launcher.Launch(params={"outdir": str(tmp_path), "genomes": "hg38"},
+                               profile="apptainer", work_dir=None, notes=[])
+
+    monkeypatch.setattr(launcher, "prepare", fake_prepare)
+    refs = tmp_path / "refs" / "hg38"
+    refs.mkdir(parents=True)
+    (refs / "hg38.fa.gz").write_bytes(b"")
+    assert launcher.main(["run", "--reference_dir", str(tmp_path / "refs"), "wb.xlsx",
+                          "--dry-run", "--", "-resume"]) == 0
+    assert seen["workbook"] == Path("wb.xlsx")
+    err = capsys.readouterr().err
+    assert "genome hg38:" in err and f"--reference_dir {tmp_path / 'refs'} -resume" in err
+
+    with pytest.raises(SystemExit):
+        launcher.main(["run", "wb.xlsx", "--refrence_dir", "/x"])
+    assert "did you mean --reference_dir?" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        launcher.main(["run", "wb.xlsx", "-resume"])
+
+
+def test_check_references_gff(tmp_path):
+    """A GFF3 is an annotation like a GTF; a GTF beside it wins."""
+    refs = tmp_path / "refs"
+    (refs / "mm39").mkdir(parents=True)
+    (refs / "mm39" / "mm39.fa.gz").write_bytes(b"")
+    (refs / "mm39" / "genes.gff3.gz").write_bytes(b"")
+    notes, errors = launcher.check_references({"genomes": "mm39", "reference_dir": str(refs)},
+                                              [], tmp_path / "book.xlsx")
+    assert not errors
+    assert "annotation: genes.gff3.gz (GFF3, converted to GTF on first use)" in notes[0]
+    (refs / "mm39" / "genes.gtf.gz").write_bytes(b"")
+    notes, _ = launcher.check_references({"genomes": "mm39", "reference_dir": str(refs)},
+                                         [], tmp_path / "book.xlsx")
+    assert "annotation: genes.gtf.gz |" in notes[0]
+
+
+def test_site_options_on_the_command_line(tmp_path):
+    """`epidex run X.xlsx --profile local --container_engine docker`: Site
+    settings that are not pipeline parameters go to the launcher, override the
+    sheet, and never reach Nextflow as parameters."""
+    site, rest = launcher.take_site_options(
+        ["--profile", "local", "--reference_dir", "/refs", "--max_memory=64 GB",
+         "--container_engine", "docker"])
+    assert site == {"profile": "local", "max_memory": "64 GB", "container_engine": "docker"}
+    assert rest == ["--reference_dir", "/refs"]
+    with pytest.raises(ValueError, match="--profile needs a value"):
+        launcher.take_site_options(["--profile"])
+    assert {"profile", "container_engine", "max_cpus"} <= launcher.run_option_names(PIPELINE)
+
+    wb = tmp_path / "wb.xlsx"
+    import shutil
+    shutil.copy(TEMPLATES / "examples" / "ChromaPlex_one-genome_EXP001.xlsx", wb)
+    (tmp_path / "gDNA").mkdir()
+    for read in ("R1", "R2"):
+        (tmp_path / "gDNA" / f"EXP001_S1_L001_{read}_001.fastq.gz").write_bytes(b"")
+    launch = launcher.prepare(wb, PIPELINE, site_overrides={
+        "profile": "local", "container_engine": "docker", "max_cpus": "16"})
+    assert launch.profile == "docker" and launch.limits == {"cpus": 16}
+    assert any("Site settings from the command line" in n for n in launch.notes)
+    with pytest.raises(ValueError, match="not one of"):
+        launcher.prepare(wb, PIPELINE, site_overrides={"profile": "cluster"})

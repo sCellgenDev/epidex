@@ -66,6 +66,17 @@ DEFAULT_KIT_VERSION = "v1"
 #: their reads align to.
 MULTI_SEPARATOR = ";"
 
+#: Notes already given: a workbook is read more than once per command (the
+#: launcher checks it, then converts it), and each note is worth reading once.
+_NOTED: set[str] = set()
+
+
+def _note(message: str) -> None:
+    """Print a NOTE to stderr, once per process."""
+    if message not in _NOTED:
+        _NOTED.add(message)
+        print(f"NOTE: {message}", file=sys.stderr)
+
 #: The same list once it leaves the workbook: core.JOINT_SEPARATOR ("+").
 
 
@@ -405,8 +416,8 @@ def _fill_sample_keys(rows: list[tuple[str, str]], well_to_sample: dict[str, str
     filled = {order[i] if not key else key: value
               for i, (key, value) in enumerate(rows) if value}
     restored = [order[i] for i, (key, _) in enumerate(rows) if not key]
-    print(f"NOTE: {where}: 'Sample to genome' key(s) {', '.join(restored)} restored from "
-          f"the plate (the workbook was saved without its formula values)", file=sys.stderr)
+    _note(f"{where}: 'Sample to genome' key(s) {', '.join(restored)} restored from "
+          f"the plate (the workbook was saved without its formula values)")
     return filled
 
 
@@ -634,8 +645,8 @@ def read_workbook(path: str | Path, tag_library_dir: str | Path) -> Workbook:
     workbook.tags = restrict_dpms_to_targets(workbook.tags, in_use)
     after = sum(1 for t in workbook.tags if t.category == "DPM")
     if after < before:
-        print(f"NOTE: {path.name}: using {after} of {before} DPMs, the ones named in "
-              f"the DPM-to-target table", file=sys.stderr)
+        _note(f"{path.name}: using {after} of {before} DPMs, the ones named in "
+              f"the DPM-to-target table")
 
     _validate(workbook)
     return workbook
@@ -803,9 +814,8 @@ def render_adapter_config(workbook: Workbook, modality: str) -> str:
         if layout.get(key):
             lines.append(f"#@MAbID {key} = {layout[key]}")
     if layout.get("ALLOW_ONE_DPM"):
-        print(f"NOTE: {workbook.path.name}: the tag library sets ALLOW_ONE_DPM, "
-              f"which is ignored -- set allow_one_dpm in nextflow.config instead",
-              file=sys.stderr)
+        _note(f"{workbook.path.name}: the tag library sets ALLOW_ONE_DPM, "
+              f"which is ignored -- set allow_one_dpm in nextflow.config instead")
     # A tag library may still name RPM AFTER_UMI_SEQUENCE; the generated config
     # always carries RPM, so downstream reads one spelling.
     for key in ("BEFORE_UMI_SEQUENCE", "RPM"):

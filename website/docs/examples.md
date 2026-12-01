@@ -1,7 +1,7 @@
 # Examples
 
 Complete runs for each kind of experiment. Every example starts from one of
-the filled-in workbooks shipped in `<pipeline_dir>/assets/workbooks/examples/`;
+the filled-in workbooks shipped in `epidex/assets/workbooks/examples/`;
 the FASTQs are your own.
 
 | Example | Workbook | Kit |
@@ -20,7 +20,7 @@ and [changing a setting for one run](#changing-a-setting-for-one-run).
 
 ```bash
 # 1. the workbook, next to the data
-cp <pipeline_dir>/assets/workbooks/examples/<example>.xlsx /data/<experiment>/<experiment>_config.xlsx
+cp epidex/assets/workbooks/examples/<example>.xlsx /data/<experiment>/<experiment>_config.xlsx
 
 # 2. the machine: once per workbook, or copy a filled-in Site sheet
 epidex workbook /data/<experiment>/<experiment>_config.xlsx \
@@ -121,8 +121,8 @@ DPM6D8    H3K36me3    PBMC-donor-2       hg38
 ...
 ```
 
-**Files:** a `cDNA/` directory beside `gDNA/`, and a GTF beside the FASTA. The
-GTF is required: STAR's index and the gene counts are built from it.
+**Files:** a `cDNA/` directory beside `gDNA/`, and a GTF (or GFF3) beside the
+FASTA. The annotation is required: STAR's index and the gene counts are built from it.
 
 ```text
 /refs/hg38/
@@ -356,7 +356,7 @@ alone. The pair is still demultiplexed from both reads where it can be, and
 both ligations are still counted; only the alignment uses one read.
 
 ```bash
-epidex run EXP001_config.xlsx --outdir /data/EXP001/results-r1 -- --gdna_read_mode r1
+epidex run EXP001_config.xlsx --outdir /data/EXP001/results-r1 --gdna_read_mode r1
 ```
 
 `gdna_read_mode` is `pe` (default), `r1` or `r2`. See
@@ -369,7 +369,7 @@ Three ways, the later winning:
 1. type the value on the workbook's Pipeline settings sheet;
 2. `epidex workbook EXP001_config.xlsx --set mapq_threshold=20`, the same from
    the command line;
-3. `epidex run EXP001_config.xlsx -- --mapq_threshold 20`, for this run only.
+3. `epidex run EXP001_config.xlsx --mapq_threshold 20`, for this run only.
 
 For example, all three ligation modes, bigWigs normalised by CPM, and the
 intermediates kept so the run can be resumed:

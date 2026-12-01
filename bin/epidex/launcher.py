@@ -19,6 +19,7 @@ a hover comment on every setting, and every cell locked except the values.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import re
@@ -79,8 +80,9 @@ SITE_SETTINGS = [
     Setting("reference_dir", None, "path", [], "Storage",
             "The directory with one sub-directory per reference genome. The sub-directory "
             "names are the genome names used in Sample to genome / Well to genome. Each "
-            "holds exactly one FASTA (*.fa.gz, *.fasta.gz), optionally one GTF (*.gtf.gz; "
-            "required for ChromaPlex-Tx, otherwise used for gene annotation) and "
+            "holds exactly one FASTA (*.fa.gz, *.fasta.gz), optionally one GTF (*.gtf.gz) or "
+            "GFF3 (*.gff3.gz, converted to GTF on first use; required for ChromaPlex-Tx, "
+            "otherwise used for gene annotation) and "
             "optionally one *blacklist*.bed.gz. The pipeline writes index/ (bgzipped FASTA, "
             ".fai, chrom.sizes, genome.mmi, STAR index) into it on first use and reuses it:\n"
             "  <reference_dir>/\n"
@@ -92,7 +94,7 @@ SITE_SETTINGS = [
             "  └── mm10/\n"
             "      └── ...",
             summary="One sub-directory per genome, named as in Sample to genome: "
-                    "<reference_dir>/<genome>/ holds one FASTA (*.fa.gz), optionally a GTF and a "
+                    "<reference_dir>/<genome>/ holds one FASTA (*.fa.gz), optionally a GTF or GFF3 and a "
                     "*blacklist*.bed.gz; index/ is built there on first use. Hover for the tree."),
     Setting("index_dir", None, "path", [], "Storage",
             "Where the built indexes are kept and reused. Empty: <reference_dir>/<genome>/index/. "
@@ -953,7 +955,7 @@ def limits_config(limits: dict) -> str:
 
 
 def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
-            outdir: str | None = None) -> Launch:
+            outdir: str | None = None, site_overrides: dict[str, str] | None = None) -> Launch:
     """Everything Nextflow needs from a workbook, after checking it.
 
     input and outdir: the command line's, else the Pipeline settings sheet's,
@@ -971,6 +973,13 @@ def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
 
     params: dict = {"config": str(workbook)}
     site = {s.key: parse_value(s, site_raw.get(s.key)) for s in SITE_SETTINGS}
+    # `epidex run X.xlsx --profile local`: the command line wins over the sheet.
+    by_key = {s.key: s for s in SITE_SETTINGS}
+    for key, value in (site_overrides or {}).items():
+        site[key] = parse_value(by_key[key], value)
+    if site_overrides:
+        notes.append("Site settings from the command line: "
+                     + ", ".join(f"{key} = {value}" for key, value in site_overrides.items()))
     for s in SITE_SETTINGS:
         if s.param and site[s.key] not in (None, []):
             params[s.key] = site[s.key]
@@ -1180,6 +1189,193 @@ def _option_value(args: list[str], name: str) -> str | None:
     return None
 
 
+#: The options of `epidex run` itself, which argparse handles even where a
+#: pipeline parameter has the same name.
+_RUN_OPTIONS = {"input", "outdir", "dry-run", "print-command", "pipeline-dir", "help"}
+
+
+def pipeline_parameter_names(pipeline_dir: Path) -> set[str]:
+    """Every parameter the pipeline declares (nextflow.config and
+    conf/overrides.config), plus the Site sheet's."""
+    names = {s.key for s in SITE_SETTINGS if s.param}
+    for config in (pipeline_dir / "nextflow.config", pipeline_dir / "conf" / "overrides.config"):
+        if config.exists():
+            block = re.search(r"(?ms)^params \{\n(.*?)^\}", config.read_text(encoding="utf-8"))
+            if block:
+                names |= set(re.findall(r"(?m)^\s*([A-Za-z_]\w*)\s*=", block.group(1)))
+    return names
+
+
+#: Site settings that are not pipeline parameters (the profile, the container
+#: engine, the limits): `epidex run` takes them too, for this run only.
+SITE_OPTIONS = {s.key for s in SITE_SETTINGS if not s.param}
+
+
+def run_option_names(pipeline_dir: Path) -> set[str]:
+    """Every --name `epidex run` accepts besides its own options."""
+    return pipeline_parameter_names(pipeline_dir) | SITE_OPTIONS
+
+
+def take_site_options(tokens: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Split the Site options (for the launcher) from the pipeline parameters
+    (for Nextflow) among the tokens split_pipeline_params took out."""
+    site: dict[str, str] = {}
+    rest: list[str] = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        name, _, value = token[2:].partition("=") if token.startswith("--") else ("", "", "")
+        if name in SITE_OPTIONS:
+            if not value:
+                following = tokens[i + 1] if i + 1 < len(tokens) else None
+                if following is None or following.startswith("--"):
+                    raise ValueError(f"--{name} needs a value, e.g. --{name} "
+                                     f"{'local' if name == 'profile' else 'VALUE'}")
+                value = following
+                i += 1
+            site[name] = value
+        else:
+            rest.append(token)
+        i += 1
+    return site, rest
+
+
+def split_pipeline_params(argv: list[str], names: set[str]) -> tuple[list[str], list[str]]:
+    """Take `--<parameter> [value]` and `--<parameter>=value` out of argv,
+    for the pipeline's own parameters. A parameter with no value after it is
+    a switch (Nextflow sets it to true)."""
+    keep: list[str] = []
+    params: list[str] = []
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        name = token[2:].split("=", 1)[0] if token.startswith("--") else None
+        if name and name in names and name not in _RUN_OPTIONS:
+            params.append(token)
+            following = argv[i + 1] if i + 1 < len(argv) else None
+            if ("=" not in token and following is not None
+                    and (not following.startswith("-")
+                         or re.fullmatch(r"-\d+(\.\d+)?", following))):
+                params.append(following)
+                i += 1
+        else:
+            keep.append(token)
+        i += 1
+    return keep, params
+
+
+#: How a genome directory is searched: the same globs, in the same order, as
+#: lib/References.groovy, which resolves them again when the run starts.
+FASTA_GLOBS = ("*.fa.gz", "*.fasta.gz", "*.fa", "*.fasta")
+GTF_GLOBS = ("*.gtf.gz", "*.gtf", "*.gff3.gz", "*.gff3", "*.gff.gz", "*.gff")
+BLACKLIST_GLOBS = ("*blacklist*.bed.gz", "*blacklist*.bed")
+#: Nextflow options after -- that may set genomes or reference_dir out of our sight.
+_CONFIG_OPTIONS = ("--site_config", "-c", "-config", "-params-file", "-profile")
+
+
+def _looks_like_path(value: str) -> bool:
+    """A genome given as a path is used as is; a bare word is a name (References.groovy)."""
+    return "/" in value or re.fullmatch(r"(?i).*\.(fa|fasta)(\.gz)?", value) is not None
+
+
+def _only_match(directory: Path, globs: tuple[str, ...]) -> tuple[Path | None, str | None]:
+    """The one file matching the first glob that matches anything; several is an error."""
+    for glob in globs:
+        hits = sorted(p for p in directory.glob(glob) if p.is_file())
+        if len(hits) == 1:
+            return hits[0], None
+        if len(hits) > 1:
+            return None, (f"{len(hits)} files match '{glob}' in {directory} "
+                          f"({', '.join(h.name for h in hits)}); leave one")
+    return None, None
+
+
+def _annotation(path: Path | None) -> str:
+    if path is None:
+        return "none"
+    if re.search(r"(?i)\.gff3?(\.gz)?$", path.name):
+        return f"{path.name} (GFF3, converted to GTF on first use)"
+    return path.name
+
+
+def check_references(params: dict, extra: list[str], workbook: Path) -> tuple[list[str], list[str]]:
+    """The reference genomes of the run, checked before anything starts.
+
+    epidex never downloads a reference: a genome named in the workbook is
+    <reference_dir>/<name>/, which must hold one FASTA. Returns notes (what
+    will be used) and errors (why the run cannot start)."""
+    genomes = _option_value(extra, "--genomes") or params.get("genomes")
+    fasta = _option_value(extra, "--fasta") or params.get("fasta")
+    reference_dir = _option_value(extra, "--reference_dir") or params.get("reference_dir")
+    hidden = [o for o in _CONFIG_OPTIONS if _option_value(extra, o)] or (
+        ["site_config"] if params.get("site_config") else [])
+    if not isinstance(genomes, str):
+        # Nothing to check here, or a map whose files the pipeline checks itself.
+        if genomes or fasta or hidden:
+            return [], []
+        return [], ["no reference genome: the workbook names none (Sample to genome / Well to "
+                    "genome), and neither genomes nor fasta is set"]
+    entries = [g.strip() for g in genomes.split(",") if g.strip()]
+    named = [g for g in entries if not _looks_like_path(g)]
+    notes: list[str] = []
+    errors: list[str] = []
+    for path in (Path(g).expanduser() for g in entries if _looks_like_path(g)):
+        if not path.exists():
+            errors.append(f"reference {path} does not exist")
+    if not named:
+        return notes, errors
+
+    if not reference_dir:
+        if hidden:
+            notes.append(f"reference_dir is not in the workbook; {hidden[0]} must set it "
+                         f"(genomes {', '.join(named)})")
+            return notes, errors
+        errors.append(
+            f"the run needs the reference genome(s) {', '.join(named)}, but reference_dir is not "
+            f"set, so there is nowhere to find them (epidex does not download references). "
+            f"Point it at the directory with one sub-directory per genome, in the workbook:\n"
+            f"    epidex workbook {workbook.name} --set reference_dir=/path/to/references\n"
+            f"  or for this run only:\n"
+            f"    epidex run {workbook.name} --reference_dir /path/to/references\n"
+            f"  Each <reference_dir>/<genome>/ holds one FASTA (*.fa.gz), optionally one GTF "
+            f"(*.gtf.gz) or GFF3 (*.gff3.gz) and one *blacklist*.bed.gz.")
+        return notes, errors
+
+    root = Path(reference_dir).expanduser()
+    if not root.is_dir():
+        errors.append(f"reference_dir {root} does not exist")
+        return notes, errors
+    index_root = params.get("index_dir")
+    index_root = None if index_root in (False, "false") else Path(index_root or root)
+    available = sorted(d.name for d in root.iterdir()
+                       if d.is_dir() and _only_match(d, FASTA_GLOBS)[0])
+    for name in named:
+        directory = root / name
+        if not directory.is_dir():
+            errors.append(f"genome '{name}': no directory {directory} (genomes in {root}: "
+                          f"{', '.join(available) or 'none'})")
+            continue
+        found = {}
+        for what, globs in (("FASTA", FASTA_GLOBS), ("annotation", GTF_GLOBS),
+                            ("blacklist", BLACKLIST_GLOBS)):
+            hit, problem = _only_match(directory, globs)
+            if problem:
+                errors.append(f"genome '{name}': {problem}")
+            found[what] = hit
+        if not found["FASTA"]:
+            if not any(e.startswith(f"genome '{name}'") for e in errors):
+                errors.append(f"genome '{name}': no FASTA in {directory} "
+                              f"(looked for {', '.join(FASTA_GLOBS)})")
+            continue
+        index = index_root / name / "index" if index_root else None
+        built = index is not None and index.is_dir() and any(index.iterdir())
+        notes.append(f"genome {name}: {found['FASTA']}"
+                     f" | annotation: {_annotation(found['annotation'])}"
+                     f" | blacklist: {found['blacklist'].name if found['blacklist'] else 'none'}"
+                     f" | index: {'reused' if built else 'built on first use'}")
+    return notes, errors
+
+
 def preflight_image(pipeline_dir: Path, configured: str | None, engine: str | None,
                     dry_run: bool) -> bool:
     """Make sure the run's image exists before anything starts: the
@@ -1274,7 +1470,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--print-command", action="store_true",
                    help="print the Nextflow command one argument per line (for the "
                         "shell wrapper) instead of running it")
-    r.epilog = "Anything after -- goes to nextflow run unchanged, and wins (e.g. -- -resume)."
+    r.epilog = ("Any pipeline parameter or Site setting can be given directly (e.g. "
+                "--reference_dir DIR, --profile local); it overrides the workbook. Nextflow's own options go after -- "
+                "(e.g. -- -resume), which passes everything after it on unchanged.")
 
     rp = sub.add_parser("report", help="render the report again from the workbook's Report sheet")
     rp.add_argument("workbook", type=Path)
@@ -1298,9 +1496,32 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     cut = argv.index("--") if "--" in argv else len(argv)
     argv, passthrough = argv[:cut], argv[cut + 1:]
+    # `epidex run X.xlsx --reference_dir DIR`: the pipeline's own parameters
+    # need no `--` before them. Taken out before argparse sees them, so that a
+    # parameter's value is never mistaken for the workbook; anything else
+    # unknown is still an error, so a typo is caught here and not in Nextflow.
+    site_overrides: dict[str, str] = {}
+    if next((a for a in argv if a in ("run", "report", "workbook")), None) == "run":
+        pipeline_dir = Path(_option_value(argv, "--pipeline-dir")
+                            or parser.get_default("pipeline_dir"))
+        argv, params = split_pipeline_params(argv, run_option_names(pipeline_dir))
+        try:
+            site_overrides, params = take_site_options(params)
+        except ValueError as err:
+            parser.error(str(err))
+        passthrough = params + passthrough
     args, unknown = parser.parse_known_args(argv)
     if unknown:
-        parser.error(f"unknown option(s) {' '.join(unknown)}; Nextflow options go after --")
+        hints = []
+        if args.command == "run":
+            names = run_option_names(Path(args.pipeline_dir))
+            for token in unknown:
+                close = difflib.get_close_matches(token.lstrip("-").split("=")[0], names, n=1)
+                if token.startswith("--") and close:
+                    hints.append(f"{token}: did you mean --{close[0]}?")
+        parser.error(f"unknown option(s) {' '.join(unknown)}"
+                     + (f" ({'; '.join(hints)})" if hints else "")
+                     + "; Nextflow's own options (e.g. -resume) go after --")
     args.nextflow_args = passthrough
     pipeline_dir = Path(args.pipeline_dir).resolve()
 
@@ -1330,13 +1551,24 @@ def main(argv: list[str] | None = None) -> int:
         return run_report(command, job, args.dry_run, args.print_command)
 
     try:
-        launch = prepare(args.workbook, pipeline_dir, args.input, args.outdir)
+        launch = prepare(args.workbook, pipeline_dir, args.input, args.outdir,
+                         site_overrides=site_overrides)
     except (ValueError, FileNotFoundError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
     for note in launch.notes:
         print(f"NOTE: {note}", file=sys.stderr)
     extra = list(args.nextflow_args)
+    # The references: a missing reference_dir or genome is found here, in
+    # seconds, rather than when Nextflow starts (and never downloaded).
+    reference_notes, reference_errors = check_references(launch.params, extra,
+                                                         Path(args.workbook))
+    for note in reference_notes:
+        print(f"NOTE: {note}", file=sys.stderr)
+    if reference_errors:
+        for error in reference_errors:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     # The image, before anything is written or submitted: downloaded here the
     # first time, so that no job has to.
     configured = _option_value(extra, "--container_image") or launch.params.get("container_image")

@@ -60,7 +60,7 @@ Blank workbook templates for each kit are in `assets/workbooks/`, and
 filled-in examples in `assets/workbooks/examples/`. `<fastq_dir>` holds a
 `gDNA/` directory and, for ChromaPlex-Tx, a `cDNA/` directory. Each
 reference genome is a directory under `--reference_dir`, holding one FASTA and
-optionally a GTF and a blacklist. The pipeline builds its indexes on first use.
+optionally a GTF (or GFF3) and a blacklist. The pipeline builds its indexes on first use.
 
 Settings are applied in this order, later ones winning:
 
@@ -68,7 +68,9 @@ Settings are applied in this order, later ones winning:
 2. the workbook
 3. the command line
 
-Anything after `--` goes straight to `nextflow run`, for example `-- -resume`.
+Any pipeline parameter can be given on the command line, for this run only
+(`epidex run X.xlsx --mapq_threshold 20`). Nextflow's own options go after `--`,
+which passes everything after it to `nextflow run`, for example `-- -resume`.
 
 ## What the pipeline does
 

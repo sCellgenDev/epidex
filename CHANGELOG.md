@@ -5,7 +5,46 @@ All notable changes to epidex are listed here. Versions follow
 `manifest.version` in `nextflow.config`, and the image is named after it
 (`epidex-<version>.sif`).
 
-## [0.3.0] - unreleased
+## [Unreleased]
+
+### Fixed
+
+- `epidex run`, with or without `--dry-run`, checks the reference genomes
+  before anything starts: an unset `reference_dir`, a genome without its
+  directory under it, or a directory without exactly one FASTA is an `ERROR`
+  that says what to set. For each genome it notes the FASTA, GTF and blacklist
+  it will use, and whether the index is reused or built on first use. epidex
+  never downloads a reference.
+- Notes about the workbook ("using N of 96 DPMs", "'Sample to genome' key(s)
+  restored from the plate") are printed once, not twice.
+- No more "Access to undefined parameter `container_image`" warning at the
+  start of every run.
+- No more "Process 'EPIDEX:COLLECT_VERSIONS' cannot be executed by 'slurm'
+  executor" warning: that process runs inside Nextflow and now says so.
+
+### Added
+
+- GFF3 annotation: a genome directory may hold a `*.gff3(.gz)` (or `*.gff`)
+  instead of a GTF. It is converted to GTF once, on the genome's first run
+  (`epidex-gff2gtf`, new in the image), and cached as `index/annotation.gtf.gz`.
+  Ensembl, GENCODE and RefSeq layouts are read; on Ensembl's mouse annotation
+  the result matches Ensembl's own GTF gene for gene and exon for exon. A GTF
+  beside a GFF3 is preferred. Needs the next image.
+
+### Changed
+
+- `epidex run` takes the pipeline's own parameters directly:
+  `epidex run X.xlsx --reference_dir DIR`, no `--` needed. Only parameters the
+  pipeline declares are accepted; a misspelt one is refused with the closest
+  name suggested. Nextflow's own options (`-resume`) still go after `--`.
+- `epidex run` also takes the Site sheet's settings, for that run only:
+  `--profile`, `--container_engine`, `--slurm_queue`, `--max_cpus`,
+  `--max_memory`, `--max_time`, `--work_dir`.
+- The Quick start's step 6 builds the run command from a few choices (OS,
+  container, profile, where Nextflow runs, reference directory), one option
+  per line. The Running page's "Where to start it" drops its tmux tab.
+
+## [0.3.0] - 2026-12-01
 
 First public release.
 

@@ -138,10 +138,10 @@ hand-built index dropped into that directory is used as-is.
 ```{.text .ascii-diagram}
    <reference_dir>/<genome>/
      Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz      (FASTA, required)
-     Mus_musculus.GRCm39.116.chr.gtf.gz                     (GTF, cDNA only)
+     Mus_musculus.GRCm39.116.chr.gtf.gz                     (GTF or GFF3, cDNA only)
      mm10-blacklist.v2.bed.gz                               (blacklist, optional)
             |
-            |  discovered by name: exactly 1 FASTA, <=1 GTF, <=1 *blacklist*.bed
+            |  discovered by name: exactly 1 FASTA, <=1 GTF/GFF3, <=1 *blacklist*.bed
             v
    [ BGZIP_FASTA ]  ---->  genome.fa.gz  genome.fa.gz.fai  genome.fa.gz.gzi
             |                  chrom.sizes
@@ -152,7 +152,7 @@ hand-built index dropped into that directory is used as-is.
             +--->  [ STAR_GENOMEGENERATE ]   ---->  star_index/         (cDNA aligner)
             |            ^                              + mabid_index_source.txt
             |            |
-            |          GTF
+            |          GTF  <---  [ GFF_TO_GTF ]  (a GFF3 only, once: annotation.gtf.gz)
             |
             +--->  [ CUT_SITE_INDEX ]        ---->  cut_sites/AGCT-TGCA/
             |                                       every motif position, once

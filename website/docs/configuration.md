@@ -54,7 +54,7 @@ itself instead, because config closures cannot reach `lib/`.
 | `reference_dir` | `null` | Where the per-genome directories live. A genome *name* resolves to `<reference_dir>/<name>/` |
 | `genomes` | `null` | Which references this run uses: a name, `'hg38,mm10'`, a list, a map, or a bare path |
 | `fasta` | `null` | Single-reference shorthand, equivalent to `genomes = '<path>'` |
-| `gtf` | `null` | Override. Normally discovered in the reference directory; set only for a single-reference run |
+| `gtf` | `null` | Override, GTF or GFF3. Normally discovered in the reference directory; set only for a single-reference run |
 | `blacklist` | `null` | Override: a path for every genome, or a map keyed by genome name |
 | `default_genome_name` | `genome` | Name for a reference given as a bare path; appears in `meta.genome` and in output paths |
 
@@ -83,10 +83,19 @@ and blacklist are discovered inside it, and each genome keeps **its own**: a
 two-species run has two annotations, and they are threaded through the
 aligners, the tagger and the matrices by genome name.
 
-Discovery is strict on purpose: exactly one FASTA, at most one GTF, at most one
-`*blacklist*.bed`. Two candidates is an error that names them, because guessing
-would surface much later as wrong coordinates. The run log states what each
-genome resolved to.
+Discovery is strict on purpose: exactly one FASTA, at most one annotation, at
+most one `*blacklist*.bed`. Two candidates is an error that names them, because
+guessing would surface much later as wrong coordinates. The run log states what
+each genome resolved to.
+
+**The annotation may be GTF or GFF3.** A GTF (`*.gtf.gz`, `*.gtf`) is used as
+it is; a GFF3 (`*.gff3.gz`, `*.gff3`, `*.gff.gz`, `*.gff`) is converted to GTF
+once, on the genome's first run, and cached as `index/annotation.gtf.gz`. When a
+directory holds both, the GTF is used. The conversion reads Ensembl, GENCODE and
+RefSeq layouts: gene names come from `Name`, `gene_name` or `gene`, a
+transcript with CDS but no exon lines gets its CDS as exons, and a file without
+a gene layer makes each top-level transcript its own gene. On Ensembl's mouse
+annotation it reproduces Ensembl's own GTF gene for gene and exon for exon.
 
 `genomes` also takes a list, a map of names to directories or FASTAs, or a bare
 FASTA path; every form is listed in [parameters.md](modules/parameters.md#input-and-output).
@@ -139,8 +148,8 @@ exists, the build process does not run at all. That is the only practical route
 for a reference too large to index inside a pipeline job — build it once with
 whatever resources it takes, drop it in, and every run afterwards just uses it.
 
-**The cache is keyed by genome name, not by content.** Replacing the FASTA or
-GTF behind a name that already has an index means deleting that genome's
+**The cache is keyed by genome name, not by content.** Replacing the FASTA,
+GTF or GFF3 behind a name that already has an index means deleting that genome's
 `index/` directory; nothing detects the swap. The alternative — a content hash
 in the path — would make the directory unguessable, and an unguessable
 directory cannot be populated by hand, which is the more valuable property.
@@ -729,7 +738,7 @@ into `<outdir>/report_cache/`. See [The QC report](report.md) and
 | `email` | `null` | Completion report goes here |
 | `email_on_fail` | `null` | Failure report goes here; falls back to `email` |
 | `slurm_queue` | `null` | SLURM partition; `null` uses the cluster's default |
-| `container_image` | `$EPIDEX_IMAGE`, else `epidex-<this version>.sif` beside `main.nf` | A local `.sif` is used in place; a `docker://`, `oras://` or `https://` URI is pulled once, by the head job, into `<pipeline_dir>/.container_cache` (`NXF_APPTAINER_CACHEDIR` or `NXF_SINGULARITY_CACHEDIR` overrides) |
+| `container_image` | `$EPIDEX_IMAGE`, else `epidex-<this version>.sif` beside `main.nf` | A local `.sif` is used in place; a `docker://`, `oras://` or `https://` URI is pulled once, by the head job, into `epidex/.container_cache` (`NXF_APPTAINER_CACHEDIR` or `NXF_SINGULARITY_CACHEDIR` overrides) |
 | `container_binds` | `[]` | Extra bind paths, on top of those derived from the configured paths |
 | `test_data_dir`, `test_dataset` | `null` | Root and name of a bundled test dataset; only read by the test profiles |
 

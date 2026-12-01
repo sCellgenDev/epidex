@@ -34,6 +34,28 @@ process BGZIP_FASTA {
     """
 }
 
+process GFF_TO_GTF {
+    tag   "${genome}"
+    label 'process_low'
+
+    // A genome annotated in GFF3 only: converted once and cached with the
+    // other indexes, so STAR, the tagger and the gene matrix all read a GTF.
+    // Keyed by genome name like the rest of index/: delete annotation.gtf.gz
+    // there after replacing the GFF3.
+    storeDir { References.indexCache(params, genome) }
+
+    input:
+    tuple val(genome), path(gff)
+
+    output:
+    tuple val(genome), path("annotation.gtf.gz"), emit: gtf
+
+    script:
+    """
+    epidex-gff2gtf ${gff} annotation.gtf.gz
+    """
+}
+
 process MINIMAP2_INDEX {
     tag   "${genome}"
 

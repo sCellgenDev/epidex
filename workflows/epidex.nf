@@ -11,6 +11,7 @@ include { DEDUP_READS           } from '../modules/dedup_reads'
 include { COLLECT_VERSIONS      } from '../modules/collect_versions'
 include { SAMTOOLS_MERGE        } from '../modules/samtools_merge'
 include { BGZIP_FASTA           } from '../modules/prepare_genome'
+include { GFF_TO_GTF            } from '../modules/prepare_genome'
 include { MINIMAP2_INDEX        } from '../modules/prepare_genome'
 include { RESTRICT_FASTA        } from '../modules/prepare_genome'
 include { MEASURE_CLIP          } from '../modules/measure_clip'
@@ -238,7 +239,16 @@ workflow EPIDEX {
     // rather than passing three parallel channels keeps them impossible to
     // mis-pair: a genome's GTF and blacklist arrive with its FASTA.
     ch_genome_fastas       = ch_genomes.map { genome, fasta, _gtf, _bl -> [genome, fasta] }
-    ch_gtf_by_genome       = ch_genomes.map { genome, _fasta, gtf, _bl -> [genome, gtf] }
+    // A GFF3 annotation is converted to GTF once; everything downstream reads
+    // GTF. A genome without annotation keeps its empty entry.
+    ch_annotation_by_genome = ch_genomes
+        .map { genome, _fasta, gtf, _bl -> [genome, gtf] }
+        .branch { _genome, annotation ->
+            gff: References.isGff(annotation)
+            gtf: true
+        }
+    ch_gtf_by_genome       = ch_annotation_by_genome.gtf
+        .mix(GFF_TO_GTF(ch_annotation_by_genome.gff).gtf)
     ch_blacklist_by_genome = ch_genomes.map { genome, _fasta, _gtf, bl -> [genome, bl] }
 
     //

@@ -81,7 +81,9 @@ workflow {
             def g = entry.trim()
             g && !g.contains('/') && !(g ==~ /(?i).*\.(fa|fasta)(\.gz)?$/)
         }
-    if (named_genomes && !params.reference_dir && !params.index_dir) {
+    // index_dir is no substitute: References.resolveGenomes still needs
+    // reference_dir to find the FASTA of a named genome.
+    if (named_genomes && !params.reference_dir) {
         error "--genomes names a reference ('${params.genomes}') but --reference_dir is not " +
               "set, so there is nowhere to look it up.\n\n" +
               "  Either point at the directory holding one subdirectory per genome:\n" +

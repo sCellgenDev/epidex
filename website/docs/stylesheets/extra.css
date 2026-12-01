@@ -1,12 +1,13 @@
 /* ---------------------------------------------------------------------------
    epidex docs -- theme extras.
 
-   Three jobs:
+   Four jobs:
      1. the two-column module tables (name | meaning), with the name column
         code-styled and fixed-width so Input / Output / Parameters blocks line
         up down the page and across modules;
      2. ASCII workflow diagrams that must not wrap or reflow;
-     3. making hover-text abbreviations visibly hoverable.
+     3. making hover-text abbreviations visibly hoverable;
+     4. the run-command builder on the Quick start.
    --------------------------------------------------------------------------- */
 
 :root {
@@ -151,3 +152,78 @@ img[src*="placeholder"] {
 [data-md-color-scheme="slate"] .metro .box.g { stroke: #f0568c; }
 [data-md-color-scheme="slate"] .metro .c,
 [data-md-color-scheme="slate"] .metro .box.c { stroke: #4aa8ff; }
+
+/* -- 4. the run-command builder (Quick start, step 6) ----------------------- */
+
+/*  A row per choice: a label, then the options as buttons. The chosen one
+    takes the primary colour; one that does not go with the other choices is
+    struck through. Theme variables only, so light and dark both work. */
+.cmd-builder .cb-rows {
+  margin: 1em 0 0.6em;
+}
+
+.cmd-builder .cb-row {
+  display: grid;
+  grid-template-columns: 10rem 1fr;
+  gap: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.cmd-builder .cb-label {
+  display: flex;
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border-left: 0.2rem solid var(--md-default-fg-color--lighter);
+  color: var(--md-default-fg-color--light);
+}
+
+.cmd-builder .cb-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  gap: 0.3rem;
+}
+
+.cmd-builder .cb-option {
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: 0.1rem;
+  background: var(--md-default-fg-color--lightest);
+  color: var(--md-default-fg-color);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmd-builder .cb-option:hover:not(:disabled) {
+  background: var(--md-accent-fg-color--transparent);
+}
+
+.cmd-builder .cb-option:focus-visible {
+  outline: 0.1rem solid var(--md-accent-fg-color);
+  outline-offset: 0.05rem;
+}
+
+.cmd-builder .cb-option[aria-pressed="true"] {
+  background: var(--md-primary-fg-color);
+  color: var(--md-primary-bg-color);
+}
+
+.cmd-builder .cb-option:disabled {
+  text-decoration: line-through;
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cmd-builder .cb-notes {
+  margin-top: 0.4em;
+}
+
+/*  Phone width: the label above its options. */
+@media screen and (max-width: 44.9375em) {
+  .cmd-builder .cb-row {
+    grid-template-columns: 1fr;
+  }
+  .cmd-builder .cb-label {
+    padding: 0.2rem 0.4rem;
+  }
+}

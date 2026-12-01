@@ -8,7 +8,7 @@ Values you fill in are written `<like this>`.
 
 ## 1. Pick a template
 
-The blank templates are in `<pipeline_dir>/assets/workbooks/`:
+The blank templates are in `epidex/assets/workbooks/`:
 
 | Template | For |
 |---|---|
@@ -21,7 +21,7 @@ Copy one next to your data and name it after the experiment:
 
 ```bash
 mkdir -p <project_dir>
-cp <pipeline_dir>/assets/workbooks/ChromaPlex_config_template.xlsx <project_dir>/<experiment>_config.xlsx
+cp epidex/assets/workbooks/ChromaPlex_config_template.xlsx <project_dir>/<experiment>_config.xlsx
 ```
 
 Filled-in examples of every kind of experiment are in
@@ -97,33 +97,27 @@ an `ERROR`; a `NOTE` is information.
 
 ## 6. Run
 
-=== "On a Slurm cluster"
+Pick your setup; the command follows. Every choice is an option of
+`epidex run` and overrides the workbook's Site sheet for this run, so the
+command works whatever step 4 set. Struck-through options do not go with the
+others (hover for why). [Where to start it](running.md#where-to-start-it)
+explains each place Nextflow can run.
 
-    Nextflow keeps running for the whole run, so start it as a job of its
-    own. It submits every task as a further job:
+<div class="cmd-builder" markdown>
 
-    ```bash
-    cd <project_dir>
-    sbatch -c 2 --mem 8G -t 3-00:00:00 -o epidex_%j.log --wrap \
-        "epidex run <experiment>_config.xlsx --outdir <project_dir>/results"
-    ```
+```bash
+cd <project_dir>
+screen -S <experiment>     # detach: Ctrl-a d; reattach: screen -r <experiment>
+epidex run <experiment>_config.xlsx \
+    --profile slurm \
+    --container_engine apptainer \
+    --reference_dir <reference_dir>
+```
 
-    Load the environment or modules that provide `nextflow` in the job, for
-    example by adding `source ~/.bashrc; micromamba activate epidex;` at the
-    start of `--wrap`.
-
-=== "On this machine"
-
-    ```bash
-    cd <project_dir>
-    epidex run <experiment>_config.xlsx --outdir <project_dir>/results
-    ```
-
-    With `profile` set to `local` or `local-small` on the Site sheet. Start it
-    inside `screen` or `tmux` so it survives a closed terminal.
+</div>
 
 The very first run also downloads the pipeline's image into
-`<pipeline_dir>` (about 450 MB, checksum checked), unless you built it; see
+`epidex/` (about 450 MB, checksum checked), unless you built it; see
 [Getting the image](container.md#automatic-download).
 
 Without `--outdir` the results go to `<input>/results`; without `--input` the
@@ -160,12 +154,13 @@ The [Workflow](workflow.md#the-output-tree) page shows the tree in full, and
 | | `ChromaPlex` | `ChromaPlex-Tx` | bulk (`bulkMAbID`) |
 |---|---|---|---|
 | FASTQs under `<input>/` | `gDNA/` R1 + R2 | `gDNA/` **and** `cDNA/`, a pair each | `gDNA/`, one pair per sample |
-| In `<reference_dir>/<genome>/` | one FASTA | one FASTA **and** one GTF | one FASTA |
-| Optional there | a GTF, a `*blacklist*.bed.gz` | a `*blacklist*.bed.gz` | a GTF, a `*blacklist*.bed.gz` |
+| In `<reference_dir>/<genome>/` | one FASTA | one FASTA **and** one GTF or GFF3 | one FASTA |
+| Optional there | a GTF or GFF3, a `*blacklist*.bed.gz` | a `*blacklist*.bed.gz` | a GTF or GFF3, a `*blacklist*.bed.gz` |
 | Built on first use, in `index/` | bgzipped FASTA, `.fai`, `chrom.sizes`, minimap2 index, cut sites | the same plus the STAR index | the same as ChromaPlex |
 
 **The GTF.** Only `ChromaPlex-Tx` needs it: STAR's index and the gene counts
-use it. It is still worth keeping one for every genome, because the QC
+use it. A GFF3 works too: it is converted to GTF on first use and kept as
+`index/annotation.gtf.gz`. It is still worth keeping one for every genome, because the QC
 report draws its gene track from a GTF (the Report sheet's `gtf` setting).
 
 **The blacklist** is optional for every kit. When present, its regions are
