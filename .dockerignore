@@ -1,0 +1,14 @@
+# The Docker build context (containers/Dockerfile, built from the repository
+# root): only what the image is made of. Everything else, the .sif images
+# above all, stays out.
+*
+!bin/epidex
+!pyproject.toml
+!README.md
+!LICENSE
+!containers/requirements.txt
+!containers/install_tools.sh
+!containers/install_runtime.sh
+!containers/test_image.sh
+!containers/THIRD_PARTY_LICENSES.md
+**/__pycache__

@@ -139,7 +139,7 @@ nav:
       - Workflow: workflow.md
       - Getting started:
           - Installation: installation.md
-          - Building the image: container.md
+          - Getting the image: container.md
           - Quick start: quickstart.md
       - Running epidex:
           - The configuration workbook: workbook.md
@@ -151,7 +151,6 @@ nav:
           - The QC report: report.md
       - Help:
           - Troubleshooting: troubleshooting.md
-          - Changes and legacy formats: changes.md
           - Glossary: glossary.md
           - Licence: licence.md
 

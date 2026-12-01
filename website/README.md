@@ -228,4 +228,4 @@ before upgrading the environment.
 | `assets/parameters.md` | The Parameter reference, generated at every build |
 | `modules/*/main.nf` | The Modules tab: inputs, outputs, and the reasons behind each decision |
 | `nextflow.config`, `conf/*`, `lib/*` | The resource tables and the developer pages |
-| comments moved out of the code | Changes and legacy formats, Design notes and measurements, The QC report internals |
+| comments moved out of the code | Design notes and measurements, The QC report internals |

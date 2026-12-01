@@ -81,7 +81,7 @@ execution trace.
 ## The report says to process the run again
 
 The QC report reads results of pipeline 0.3.0 and later only: the barcodes of
-earlier runs are named differently ([Changes and legacy formats](changes.md)).
+earlier runs are named differently.
 Run the library again with the current version.
 
 ## The report is missing a section

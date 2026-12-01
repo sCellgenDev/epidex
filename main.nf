@@ -49,10 +49,25 @@ workflow {
     // otherwise surface as the first task failing to start, with the runtime's
     // error rather than this one.
     def image = params.container_image?.toString()
+    // The pipeline's own image, when missing, is downloaded from the epidex
+    // release here, in the head job and before any task is submitted (once,
+    // checksum checked). `epidex run` normally did this already; this covers
+    // a plain `nextflow run`. A configured image is never downloaded over.
+    def own_image = "${projectDir}/epidex-${workflow.manifest.version}.sif".toString()
+    if (workflow.containerEngine in ['apptainer', 'singularity'] && image == own_image
+            && !System.getenv('EPIDEX_IMAGE') && !file(image).exists()) {
+        def problem = Image.download(workflow.manifest.version.toString(), file(image),
+                                     { message -> log.info(message.toString()) })
+        if (problem) {
+            error "The pipeline image ${image} is missing and could not be downloaded: ${problem}. " +
+                  "Download it where there is internet access (containers/download_image.sh), " +
+                  "or build it (containers/build_image.sh)."
+        }
+    }
     if (workflow.containerEngine && image && !(image ==~ /^[a-z]+:\/\/.*/) && !file(image).exists()) {
         error "The pipeline image ${image} does not exist. This is epidex ${workflow.manifest.version}, " +
-              "which runs epidex-${workflow.manifest.version}.sif from the pipeline directory: build it with " +
-              "containers/build_image.sh, copy it there, or point --container_image (or " +
+              "which runs epidex-${workflow.manifest.version}.sif from the pipeline directory: download it with " +
+              "containers/download_image.sh, build it with containers/build_image.sh, or point --container_image (or " +
               "EPIDEX_IMAGE) at it."
     }
 

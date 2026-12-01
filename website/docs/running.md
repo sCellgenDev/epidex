@@ -27,10 +27,12 @@ epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow 
 | `--dry-run` | Check the workbook, the FASTQs and the genomes; print the Nextflow command; start nothing |
 | `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins: `-- -resume`, `-- -profile slurm,apptainer,test` |
 
-The launcher reads the workbook, checks it and the FASTQs it points at, writes
-the settings to `<outdir>/pipeline_info/workbook_params.json`, and starts
-Nextflow on the host. It reads the workbook with the host's `python3` when that
-has `openpyxl`, and inside the image otherwise.
+The launcher reads the workbook, checks it and the FASTQs it points at, makes
+sure the image is there (the first run
+[downloads it](container.md#automatic-download), once), writes the settings
+to `<outdir>/pipeline_info/workbook_params.json`, and starts Nextflow on the
+host. It reads the workbook with the host's `python3` when that has
+`openpyxl`, and inside the image otherwise.
 
 ### Where settings come from
 
@@ -103,7 +105,7 @@ The Site sheet's `profile` and `container_engine` choose the Nextflow profiles
 | `local` | Every task runs on this machine, within `max_cpus` and `max_memory`. (Not a Nextflow profile: it is Nextflow's default executor) |
 | `local-small` | A laptop or small workstation: 8 CPUs and 14 GB at most, smaller chunks. Aligner memory is still derived from the reference |
 | `apptainer`, `singularity` | The container runtime: bind paths derived from the run's settings, a 2 h pull timeout |
-| `docker` | Docker, with an image you provide in `container_image` |
+| `docker` | Docker, with the published image `ghcr.io/scellgendev/epidex:<version>`, pulled once per machine (see [Docker](container.md#docker)) |
 | `test`, `test_multigenome`, `test_bulk` | End-to-end test runs on a dataset found under `--test_data_dir`: single cell gDNA + cDNA on mm10, single cell on hg38 + mm10, and bulk on mm10. The test datasets are not distributed with the pipeline |
 
 ## On this machine
@@ -242,8 +244,11 @@ nextflow run <pipeline_dir> \
 1. **Copy the pipeline** (a `git clone`), the references and the data. Nothing
    ties the three to each other's location, and workbooks contain no absolute
    paths.
-2. **Build the image on the cluster**, not on a laptop: a Mac builds arm64 and
-   a cluster is x86_64. See [Building the image](container.md).
+2. **The image** comes by itself with the first `epidex run`. Run
+   `containers/download_image.sh` on a login node beforehand only if the node
+   that starts runs has no internet access, or build it on the cluster (not
+   on a laptop: a Mac builds arm64 and a cluster is x86_64). See
+   [Getting the image](container.md).
 3. **Fill in a Site sheet** once (`profile`, `reference_dir`, perhaps
    `slurm_queue`, `max_time`) and copy it into each workbook, or write a
    `--site_config` file.
@@ -254,7 +259,7 @@ References and data can be anywhere on shared storage: the apptainer and
 singularity profiles bind the top-level directory of every path the run
 names (input, output, references, image), with symlinks resolved first.
 Add `container_binds` on the Site sheet for anything else. Details are in
-[Building the image](container.md#files-outside-the-project-directory-are-not-found-inside-the-container).
+[Getting the image](container.md#files-outside-the-project-directory-are-not-found-inside-the-container).
 
 A local `.sif` is used in place, so no container cache and no
 `APPTAINER_TMPDIR` are needed to run. Both matter only when the image is
@@ -264,5 +269,6 @@ pulled from a registry, see
 ## Offline operation
 
 Once the image exists, a run needs no network access: no configs, references
-or test data are fetched. The only exception is the optional completion
+or test data are fetched. The exceptions are the first run, which downloads
+the image (or download or build it beforehand), and the optional completion
 e-mail.

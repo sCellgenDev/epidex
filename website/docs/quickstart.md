@@ -122,6 +122,10 @@ an `ERROR`; a `NOTE` is information.
     With `profile` set to `local` or `local-small` on the Site sheet. Start it
     inside `screen` or `tmux` so it survives a closed terminal.
 
+The very first run also downloads the pipeline's image into
+`<pipeline_dir>` (about 450 MB, checksum checked), unless you built it; see
+[Getting the image](container.md#automatic-download).
+
 Without `--outdir` the results go to `<input>/results`; without `--input` the
 FASTQs are read from the workbook's directory. Both are printed as a `NOTE`.
 Nextflow's work directory is created beside the results, as

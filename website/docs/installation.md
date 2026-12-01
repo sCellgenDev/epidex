@@ -16,7 +16,8 @@ from building the image (10 to 30 minutes) and downloading references.
 |---|---|
 | Linux | Supported, with Apptainer or Singularity |
 | Slurm cluster | Supported: the `slurm` profile submits every task as a job |
-| macOS | Apptainer does not run on macOS. Run epidex inside a Linux virtual machine (Apptainer's documentation suggests [Lima](https://lima-vm.io)), or use the `docker` profile with a Docker image you build yourself: the repository ships only the Apptainer recipe |
+| macOS | With [Docker Desktop](https://www.docker.com/products/docker-desktop/): set `container_engine` to `docker`, and the published image (Intel and Apple silicon) is pulled by itself. Apptainer does not run on macOS |
+| Linux without Apptainer | Docker works the same way: [Docker](container.md#docker) |
 | Windows | Not supported |
 
 ## 1. The pipeline
@@ -103,19 +104,45 @@ keeps working from anywhere. Check with `command -v epidex`.
 
 ## 3. The container image
 
-Every task runs in one image, `epidex-<version>.sif`, which the pipeline
-expects in its own directory. Build it there, on the machine (or cluster) that
-will run it:
+Every task runs in one image, `epidex-<version>.sif`, kept in the pipeline
+directory.
 
-```bash
-cd <pipeline_dir>
-containers/build_image.sh            # writes epidex-0.3.0.sif next to main.nf
-```
+**Nothing to do on x86_64 Linux** (almost every cluster and workstation;
+`uname -m` prints `x86_64`): the first `epidex run` downloads the image of
+its version from the epidex release on GitHub (about 450 MB, a minute or
+two), checks its SHA-256 checksum, and puts it next to `main.nf`. That
+happens once, on the machine that starts the run and before Nextflow starts,
+so no job ever downloads or unpacks an image. Every later run uses the same
+file.
 
-This is the only step that needs network access, and it needs
-`apptainer build --fakeroot`. [Building the image](container.md) covers what
-to do without `--fakeroot`, how to use an image kept elsewhere, and the
-Apptainer problems a new installation can run into.
+Do something only in these cases, and before the first run:
+
+=== "Build it instead"
+
+    For another architecture, after changing the pipeline's Python code, or
+    to build it yourself. Takes 10 to 30 minutes and needs
+    `apptainer build --fakeroot`:
+
+    ```bash
+    cd <pipeline_dir>
+    containers/build_image.sh            # writes epidex-0.3.0.sif next to main.nf
+    ```
+
+    A run finds it there and downloads nothing.
+
+=== "Download ahead of time"
+
+    When the machine that starts runs has no internet access (a compute node
+    on some clusters), download it once on a machine that has, such as a
+    login node:
+
+    ```bash
+    cd <pipeline_dir>
+    containers/download_image.sh         # the same download and checksum check
+    ```
+
+[Getting the image](container.md) has the details, an image kept elsewhere,
+and the Apptainer problems a new installation can run into.
 
 ## 4. References
 
@@ -164,7 +191,8 @@ them, not a guess. To add a genome, add a directory.
 === "A small test reference"
 
     Two chromosomes are enough to try the pipeline on a laptop. The script
-    runs in the image, so it needs nothing on the host:
+    runs in the image, so it needs nothing on the host, but the image has to
+    be there already: `containers/download_image.sh` (or build it) first.
 
     ```bash
     apptainer exec -B /refs epidex-0.3.0.sif env CHROMS="1 2" \
@@ -190,7 +218,7 @@ The launcher is on your `PATH`:
 epidex --help
 ```
 
-The image:
+The image, once a run has downloaded it (or you built it):
 
 ```bash
 apptainer exec <pipeline_dir>/epidex-0.3.0.sif epidex-demux --help > /dev/null && echo "image OK"
@@ -198,7 +226,8 @@ apptainer exec <pipeline_dir>/epidex-0.3.0.sif epidex-demux --help > /dev/null &
 
 The launcher, with one of the example workbooks and two empty placeholder
 FASTQs. `--dry-run` checks the workbook and the files, prints the Nextflow
-command and starts nothing:
+command and starts nothing (it also says whether the image will be
+downloaded):
 
 ```bash
 mkdir -p /tmp/epidex-check/gDNA && cd /tmp/epidex-check
@@ -222,11 +251,12 @@ Next: the [Quick start](quickstart.md).
 ```bash
 cd <pipeline_dir>
 git pull
-containers/build_image.sh      # when the version changed, or bin/epidex did
 ```
 
 The pipeline runs the image of its own version (`manifest.version` in
-`nextflow.config`), so a new version needs its image built. The Python package
+`nextflow.config`), so after an update that changes the version, the next
+`epidex run` downloads the new image by itself. Images of older versions can
+then be deleted. The Python package
 in `bin/epidex/` is installed **into the image**, so a change there also needs
 a rebuild. Changes to `.nf` and `.config` files, the tag libraries in
 `assets/tags/` and the report's R code in `notebooks/` take effect at once.

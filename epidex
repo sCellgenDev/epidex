@@ -26,6 +26,12 @@ launcher() {
   local version
   version="$(sed -n "s/^ *version *= *'\([0-9.]*\)'.*/\1/p" "$here/nextflow.config" | head -1)"
   local image="${EPIDEX_IMAGE:-$here/epidex-${version}.sif}"
+  # Without openpyxl the launcher itself runs in the image, so the pipeline's
+  # own image is downloaded now if it is not there yet (once, checksum
+  # checked; needs only a bare python3). A configured EPIDEX_IMAGE never is.
+  if [[ ! -f "$image" && -z "${EPIDEX_IMAGE:-}" ]] && command -v python3 > /dev/null; then
+    PYTHONPATH="$here/bin" python3 -m epidex.image --pipeline-dir "$here" >&2 || exit 1
+  fi
   [[ -f "$image" || "$image" == *://* ]] || image=""
   local runtime
   runtime="$(command -v apptainer || command -v singularity || true)"

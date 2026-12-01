@@ -35,18 +35,18 @@ micromamba activate epidex
 
 ## Installation
 
-Clone the repository, then build the pipeline image on the machine that will
-run it. Building is the only step that needs the network.
-
 ```bash
 git clone https://github.com/scellgendev/epidex.git
-cd epidex
-containers/build_image.sh          # writes epidex-<version>.sif next to main.nf
 ```
 
-The build needs `apptainer build --fakeroot` (unprivileged user namespaces).
-The documentation describes what to do where that is not available, and how to
-use a prebuilt image instead.
+The pipeline image is downloaded by the first `epidex run` (x86_64 Linux,
+about 450 MB, checksum checked) into the clone, next to `main.nf`. To build
+it yourself instead, run `containers/build_image.sh` before the first run
+(needs `apptainer build --fakeroot`). With Docker instead of Apptainer (macOS,
+or a Linux machine without Apptainer), set `container_engine` to `docker`:
+Docker pulls the published image `ghcr.io/scellgendev/epidex:<version>`
+(Intel and Apple silicon) by itself. The documentation describes every route
+and the Apptainer setup.
 
 ## Quick start
 

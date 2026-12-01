@@ -45,6 +45,16 @@ First public release.
 - Intermediate files can be removed as soon as no later step needs them
   (`keep_intermediates = false`).
 - Optional e-mail on completion and on failure.
+- The pipeline image is published with each GitHub release. The first
+  `epidex run` downloads it into the pipeline directory, checks its SHA-256
+  and reuses it from then on; no task downloads an image.
+  `containers/download_image.sh` does the same ahead of time, and
+  `containers/build_image.sh` builds it instead. A plain `nextflow run`
+  downloads it too, in the head job before any task.
+- `containers/Dockerfile`: a Docker image for machines where Docker is the
+  only container runtime (macOS, Linux without Apptainer), published as
+  `ghcr.io/scellgendev/epidex:<version>` for linux/amd64 and linux/arm64 and
+  used by the `docker` profile. Both recipes run the same build scripts.
 
 ### Report
 

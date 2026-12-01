@@ -36,7 +36,7 @@ more detail, with the output tree.
 | | |
 |---|---|
 | **1. [Install](installation.md)** | Nextflow and Apptainer on the host, then clone epidex |
-| **2. [Build the image](container.md)** | One command builds the container that holds every tool |
+| **2. [The image](container.md)** | Downloaded by the first run, checksum checked; or build it beforehand |
 | **3. [Quick start](quickstart.md)** | Fill in a workbook, check it with a dry run, start the run |
 | **4. [Examples](examples.md)** | One genome, transcriptome, several genomes, barnyard, bulk, laptop and cluster runs |
 
@@ -52,8 +52,8 @@ more detail, with the output tree.
 | **Genomes per run** | One or several. Reads are routed to their own reference *before* alignment; wells holding two species are aligned to both and called per cell |
 | **Aligners** | minimap2 for gDNA (paired-end by default), STAR for cDNA |
 | **Main outputs** | `*.tagged.bam`, per-epitope BAMs, bigWig, fragment files, h5ad, loom, h5mu, statistics, an HTML QC report (opt-in) |
-| **Requires** | Nextflow 26.04 or later, Java 17 or later, Apptainer or Singularity, one container image |
-| **Platforms** | Linux and Slurm clusters. macOS through a Linux virtual machine, or Docker with an image you build yourself (see [Installation](installation.md#platforms)). Windows is not supported |
+| **Requires** | Nextflow 26.04 or later, Java 17 or later, Apptainer, Singularity or Docker; the container image comes by itself |
+| **Platforms** | Linux and Slurm clusters with Apptainer; macOS and other Docker-only machines with Docker (see [Installation](installation.md#platforms)). Windows is not supported |
 | **Network** | Only to build the image. Runs are offline, apart from the optional completion e-mail |
 
 ## Where to look
@@ -64,7 +64,7 @@ more detail, with the output tree.
 |---|---|
 | [Workflow](workflow.md) | The technology, every step, the output tree and annotated diagrams |
 | [Installation](installation.md) | Host software, the pipeline, references |
-| [Building the image](container.md) | Building or copying the container image, and Apptainer problems |
+| [Getting the image](container.md) | Downloading or building the container image, and Apptainer problems |
 | [Quick start](quickstart.md) | From an empty workbook to a finished run |
 | [The configuration workbook](workbook.md) | The workbook, its settings sheets, kits and tag libraries |
 | [Running epidex](running.md) | `epidex run`, `workbook` and `report`; profiles; Slurm; resuming |

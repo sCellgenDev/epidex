@@ -1,26 +1,90 @@
-# Building the image
+# Getting the image
 
 Every task of the pipeline, the QC report included, runs from **one**
-Apptainer image, `epidex-<version>.sif`. It is built from the recipe
+Apptainer image, `epidex-<version>.sif`. It holds every tool, so nothing else
+is installed on the host. Each release publishes a ready-made image for x86_64
+Linux, which the first `epidex run` **downloads automatically**. The
+alternative is to **build** it beforehand from the recipe
 [`containers/epidex.def`](https://github.com/scellgendev/epidex/blob/main/containers/epidex.def)
-and holds every tool, so nothing else is installed on the host and nothing is
-downloaded at run time.
+(10 to 30 minutes).
 
 The pipeline uses the image of its own version, looked up in this order:
 
 1. `container_image` on the workbook's Site sheet (or `--container_image`);
 2. the environment variable `EPIDEX_IMAGE`;
 3. `epidex-<version>.sif` in the pipeline directory, which is where
-   `build_image.sh` writes it.
+   `download_image.sh` and `build_image.sh` write it.
 
 ## Which route
 
 | Your situation | Do this |
 |---|---|
-| Linux or a cluster login node, `apptainer build --fakeroot` works | [Build it](#build-it) |
-| No `--fakeroot` (unprivileged user namespaces are disabled) | [Copy an image built elsewhere](#without-fakeroot), or ask the administrator |
+| Linux or a cluster, x86_64 (almost every cluster and workstation) | Nothing: the first run [downloads it](#automatic-download) |
+| The machine that starts runs has no internet access | [Download it ahead of time](#ahead-of-time-or-by-hand), once, where there is |
+| You changed the pipeline's Python code, or want to build it yourself | [Build it](#build-it) before the first run; needs `apptainer build --fakeroot` |
+| Another architecture (arm64), e.g. a Linux virtual machine on an Apple-silicon Mac | [Build it](#build-it) there, before the first run |
 | A shared image already exists on the cluster | Point `container_image` at it: [an image kept elsewhere](#an-image-kept-elsewhere) |
-| macOS | Build and run inside a Linux virtual machine, or see [Docker](#docker) |
+| Docker instead of Apptainer (macOS, or no Apptainer installed) | Nothing to build: [Docker](#docker) pulls the published image |
+
+`uname -m` prints the architecture: `x86_64` gets the download.
+
+## Automatic download
+
+`epidex run` and `epidex report` check for the image before anything else,
+and so does a plain `nextflow run` (in the Nextflow head job, before any task
+is submitted). When the pipeline's own image is not in the pipeline directory
+yet, they:
+
+1. download `epidex-<version>.sif` (about 450 MB) of the pipeline's version
+   from its release on GitHub, into a temporary `.part` file next to
+   `main.nf`;
+2. check it against the release's published SHA-256 checksum, and delete it
+   if it does not match;
+3. only then give it its name, `epidex-<version>.sif`.
+
+This runs once, on the machine where you type `epidex run` (or where
+Nextflow's head job runs) and before any task starts. Every task then uses that local file: no job downloads,
+pulls or unpacks an image, which is what overfills a compute node's small
+`/tmp` when every job fetches its own. Later runs find the file and skip the
+step. `--dry-run` downloads nothing; it says whether a run would.
+
+It never downloads over an image you configured: when the Site sheet's
+`container_image`, `--container_image` or `EPIDEX_IMAGE` names a file, that
+file is used, and a missing one is an error.
+
+## Ahead of time, or by hand
+
+```bash
+cd <pipeline_dir>
+containers/download_image.sh                     # the same download and check, now
+containers/download_image.sh --dest /shared/images/epidex-0.3.0.sif   # somewhere else
+```
+
+Use it when the machine that starts runs has no internet access, or to put
+the image in a shared place (then point `EPIDEX_IMAGE` or `container_image`
+at it). `--version X` fetches another version, `--force` replaces an
+existing file. It needs only `python3`.
+
+Without the clone, with `curl`:
+
+```bash
+v=0.3.0
+curl -LO https://github.com/scellgendev/epidex/releases/download/v$v/epidex-$v.sif
+curl -LO https://github.com/scellgendev/epidex/releases/download/v$v/epidex-$v.sif.sha256
+sha256sum -c epidex-$v.sif.sha256          # prints: epidex-0.3.0.sif: OK
+```
+
+Every release and its image are listed at
+<https://github.com/scellgendev/epidex/releases>.
+
+!!! note "Downloaded image, local code changes"
+
+    The downloaded image holds the released version of the Python package
+    in `bin/epidex/`. If you change that code, [build](#build-it) the image
+    (it replaces the downloaded one); changes to `.nf`, `.config`, `assets/`
+    and `notebooks/` work with the downloaded image.
+
+## Build it
 
 To test whether `--fakeroot` works:
 
@@ -28,8 +92,6 @@ To test whether `--fakeroot` works:
 apptainer build --fakeroot /tmp/fakeroot-test.sif docker://alpine:3.20 && echo "fakeroot OK"
 rm -f /tmp/fakeroot-test.sif
 ```
-
-## Build it
 
 From the pipeline directory, on the machine (or cluster) that will run the
 pipeline:
@@ -80,8 +142,10 @@ there needs a rebuild. So does a new pipeline version. Changes to `.nf` and
 ## Without `--fakeroot`
 
 `--fakeroot` needs unprivileged user namespaces, which some clusters disable.
-Three ways around it:
+Four ways around it:
 
+- **Let the first run download it** ([above](#automatic-download)): on x86_64
+  nothing needs building.
 - **Copy a built image.** Have someone build it once on a machine of the same
   architecture and copy the `.sif` over. It is one self-contained file and
   needs nothing on the receiving machine but Apptainer.
@@ -111,11 +175,36 @@ using one.
 
 ## Docker
 
-The `docker` profile runs the pipeline under Docker, for machines without
-Apptainer. The repository has no Dockerfile, so it needs a Docker image built
-from `containers/epidex.def` by other means, passed with `--container_image`
-and `container_engine = docker` on the Site sheet. On macOS a Linux virtual
-machine with Apptainer is usually simpler.
+For machines where Docker is the only container runtime: macOS (Docker
+Desktop), and Linux or HPC hosts without Apptainer. Each release publishes a
+Docker image built from
+[`containers/Dockerfile`](https://github.com/scellgendev/epidex/blob/main/containers/Dockerfile)
+for both `linux/amd64` and `linux/arm64` (Apple silicon), as
+`ghcr.io/scellgendev/epidex:<version>`. It holds the same tools and packages
+as the Apptainer image: both recipes run the same build scripts.
+
+Set `container_engine` to `docker` on the Site sheet:
+
+```bash
+epidex workbook EXP001_config.xlsx --set container_engine=docker --set profile=local
+epidex run EXP001_config.xlsx --outdir results
+```
+
+With Nextflow directly, add the profile: `-profile docker`. Docker pulls the
+image the first time a task needs it and keeps it, so each machine downloads
+it once; nothing has to be prepared. To pull it ahead of time:
+`docker pull ghcr.io/scellgendev/epidex:0.3.0`.
+
+To build it yourself instead (from the repository root; on a Mac this builds
+the arm64 image):
+
+```bash
+docker build -f containers/Dockerfile -t epidex:0.3.0 .
+epidex workbook EXP001_config.xlsx --set container_image=epidex:0.3.0
+```
+
+Tasks run as your own user (`-u $(id -u):$(id -g)`), so the results belong to
+you. Docker is rarely allowed on shared clusters; there, use Apptainer.
 
 ## What is in the image
 
@@ -131,7 +220,13 @@ machine with Apptainer is usually simpler.
 Versions are pinned in
 [`containers/requirements.txt`](https://github.com/scellgendev/epidex/blob/main/containers/requirements.txt)
 and at the top of
-[`containers/epidex.def`](https://github.com/scellgendev/epidex/blob/main/containers/epidex.def).
+[`containers/install_tools.sh`](https://github.com/scellgendev/epidex/blob/main/containers/install_tools.sh),
+one of the build scripts that both recipes,
+[`epidex.def`](https://github.com/scellgendev/epidex/blob/main/containers/epidex.def)
+(Apptainer) and
+[`Dockerfile`](https://github.com/scellgendev/epidex/blob/main/containers/Dockerfile),
+run. `test_image.sh` checks the result in both, and stays in the image at
+`/opt/epidex/test_image.sh`.
 
 The image ignores Python packages in `~/.local` (`PYTHONNOUSERSITE=1`) and R
 packages in the user's library (`R_LIBS_USER` points at an empty directory).
@@ -161,6 +256,9 @@ source in `/opt/tools/share/licenses/`, and epidex's own `LICENSE` and
   and versions in `THIRD_PARTY_LICENSES.md` together with
   <https://sources.debian.org> and the upstream URLs serve for that. No
   component restricts redistribution or commercial use.
+- **The images published with each release** are distributed on exactly
+  those terms: the notices are inside every image, and each release's notes
+  point to `THIRD_PARTY_LICENSES.md` for the sources.
 
 ## Apptainer / Singularity troubleshooting
 
@@ -179,7 +277,9 @@ several times that in scratch.
 With the default `container_image`, a local `.sif`, none of this applies:
 nothing is pulled and nothing is unpacked. If you do pull:
 
-1. **Materialise the image once, before submitting anything** — build it with
+1. **Materialise the image once, before submitting anything**: `epidex run`
+   does this for the pipeline's own image; for another one, download it with
+   `containers/download_image.sh`, build it with
    `containers/build_image.sh`, or convert a registry image by hand:
    ```bash
    export APPTAINER_TMPDIR=/scratch/$USER/apptainer-tmp

@@ -747,8 +747,8 @@ and fall back to the task directory (see `modules/star_genomegenerate`).
 
 **`container_image`** (default: `$EPIDEX_IMAGE`, else
 `epidex-<version>.sif` of this pipeline's own version, in the pipeline
-directory) — the single pipeline image. `containers/build_image.sh` writes the
-`.sif` there, so a run needs no setting to find it. Pinned to the version so an
+directory) — the single pipeline image. `containers/download_image.sh` and
+`containers/build_image.sh` write the `.sif` there, so a run needs no setting to find it. Pinned to the version so an
 older checkout never runs a newer image, or the reverse; a missing image stops
 the run before any task with a message saying which file it expected. Point it elsewhere for an image kept outside the pipeline (a path), or
 at a `docker://`, `oras://` or `https://` URI to have the head job pull it once

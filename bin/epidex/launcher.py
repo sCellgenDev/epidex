@@ -99,8 +99,10 @@ SITE_SETTINGS = [
             "Set it when the reference tree is read-only."),
     Setting("container_image", None, "path", [], "Container",
             "The pipeline image. Empty: $EPIDEX_IMAGE, else epidex-<this pipeline's version>.sif "
-            "in the pipeline directory, so a pipeline never runs an image of another version. "
-            "A local .sif is used as it is: nothing is pulled or "
+            "in the pipeline directory, so a pipeline never runs an image of another version; "
+            "the first epidex run downloads that one from the epidex release (checksum "
+            "checked) when it is missing. A configured local .sif is used as it is: nothing is "
+            "downloaded, pulled or "
             "unpacked. A docker:// or oras:// address is pulled once, by the Nextflow head job, "
             "into <pipeline_dir>/.container_cache (NXF_APPTAINER_CACHEDIR moves it)."),
     Setting("container_binds", [], "list", [], "Container",
@@ -1136,8 +1138,10 @@ def report_command(workbook: Path, pipeline_dir: Path, outdir: str | None = None
               str((notebooks / "render.R").resolve()), "--run-dir", str(out),
               "--settings", str(settings_file)]
     engine = site["container_engine"] or "apptainer"
-    image = site["container_image"] or os.environ.get("EPIDEX_IMAGE") or str(
-        pipeline_dir / f"epidex-{pipeline_version(pipeline_dir)}.sif")
+    from .image import docker_image
+    image = site["container_image"] or os.environ.get("EPIDEX_IMAGE") or (
+        docker_image(pipeline_version(pipeline_dir)) if engine == "docker" else
+        str(pipeline_dir / f"epidex-{pipeline_version(pipeline_dir)}.sif"))
     roots = _roots([out, notebooks, pipeline_dir, settings_file, image,
                     site["reference_dir"] or ""] + list(site["container_binds"] or [])
                    + _paths_in(report))
@@ -1164,6 +1168,36 @@ def pipeline_version(pipeline_dir: Path) -> str:
     m = re.search(r"(?m)^\s*version\s*=\s*'([0-9.]+)'", (pipeline_dir / "nextflow.config")
                   .read_text(encoding="utf-8"))
     return m.group(1) if m else "unknown"
+
+
+def _option_value(args: list[str], name: str) -> str | None:
+    """The value of a Nextflow option in the arguments after --."""
+    for i, arg in enumerate(args):
+        if arg == name and i + 1 < len(args):
+            return args[i + 1]
+        if arg.startswith(name + "="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def preflight_image(pipeline_dir: Path, configured: str | None, engine: str | None,
+                    dry_run: bool) -> bool:
+    """Make sure the run's image exists before anything starts: the
+    pipeline's own image is downloaded into the pipeline directory the first
+    time (once, on this machine, checksum checked), so no task ever pulls
+    one. False, after an ERROR line, when the run cannot go ahead."""
+    from .image import ImageError, ensure_image
+    if (engine or "apptainer") == "docker":
+        return True
+    try:
+        _, note = ensure_image(pipeline_dir, configured or os.environ.get("EPIDEX_IMAGE"),
+                               dry_run=dry_run)
+    except ImageError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return False
+    if note:
+        print(f"NOTE: {note}", file=sys.stderr)
+    return True
 
 
 def run_report(command: list[str], job: dict, dry_run: bool = False,
@@ -1288,6 +1322,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for note in notes:
             print(f"NOTE: {note}", file=sys.stderr)
+        site_raw = read_sheet_values(args.workbook.resolve(), SITE_SHEET)
+        site = {s.key: parse_value(s, site_raw.get(s.key)) for s in SITE_SETTINGS}
+        if not preflight_image(pipeline_dir, site["container_image"], site["container_engine"],
+                               args.dry_run):
+            return 1
         return run_report(command, job, args.dry_run, args.print_command)
 
     try:
@@ -1297,6 +1336,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for note in launch.notes:
         print(f"NOTE: {note}", file=sys.stderr)
+    extra = list(args.nextflow_args)
+    # The image, before anything is written or submitted: downloaded here the
+    # first time, so that no job has to.
+    configured = _option_value(extra, "--container_image") or launch.params.get("container_image")
+    if not preflight_image(pipeline_dir, configured, launch.profile.split(",")[0], args.dry_run):
+        return 1
     # A dry run writes nowhere near the results.
     launch_dir = (Path(tempfile.mkdtemp(prefix="epidex-dry-run-")) if args.dry_run
                   else Path(launch.params["outdir"]) / "pipeline_info")
@@ -1310,7 +1355,6 @@ def main(argv: list[str] | None = None) -> int:
     if launch.limits:
         limits_file = launch_dir / "workbook_limits.config"
         limits_file.write_text(limits_config(launch.limits))
-    extra = list(args.nextflow_args)
     cmd = nextflow_command(launch, pipeline_dir, params_file, extra, limits_file)
     if args.print_command:
         print("\n".join(cmd))
