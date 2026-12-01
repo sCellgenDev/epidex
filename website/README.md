@@ -49,8 +49,7 @@ One-time setup in the GitHub repository: *Settings → Pages → Build and
 deployment → Source: GitHub Actions*.
 
 The site used to live at `https://scellgendev.github.io/sCellgen/documentation/`.
-`redirects/` holds the pages that forward those old addresses here; see its
-README.
+That site is offline; the archived `scellgendev/sCellgen` repository points here.
 
 ---
 
@@ -102,7 +101,6 @@ website/
 │   ├── dev/                 Developers tab: local only, git-ignored (.nav.yml)
 │   ├── assets/images/       figure placeholders
 │   └── stylesheets/extra.css
-├── redirects/               pages that forward the old sCellgen addresses
 └── site/                    built output -- open site/index.html (git-ignored)
 ```
 
