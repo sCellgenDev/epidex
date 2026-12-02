@@ -10,6 +10,14 @@ PIPELINE = Path(__file__).resolve().parents[1]
 TEMPLATES = PIPELINE / "assets" / "workbooks"
 
 
+@pytest.fixture(autouse=True)
+def no_cluster_probe(monkeypatch):
+    """prepare() asks Slurm how to request temp disk; not from a test."""
+    from epidex import slurm_tmp
+    monkeypatch.setattr(slurm_tmp, "detect", lambda partition=None: slurm_tmp.TmpRequest(
+        None, None, "temporary disk: test cluster offers no per-job request"))
+
+
 def _rgb(cell) -> str:
     return cell.fill.fgColor.rgb[-6:] if cell.fill.fill_type else ""
 
@@ -287,7 +295,7 @@ def test_pipeline_params_without_separator(monkeypatch, tmp_path, capsys):
     assert split(["--max_motif_distance_upstream", "-2"], names | {"max_motif_distance_upstream"}
                  )[1] == ["--max_motif_distance_upstream", "-2"]
     # a value that is itself a flag: passed on as one --name=value
-    assert {"tmp_dir", "slurm_tmp_request", "slurm_tmp_max", "bind_job_tmpdir"} <= names
+    assert {"tmp_dir", "slurm_tmp_request", "slurm_tmp_max"} <= names
     assert split(["--slurm_tmp_request", "--gres=tmpspace:{size}", "--minimap2_args", "-k 15",
                   "--tmp_dir", "/scratch"], names)[1] == [
         "--slurm_tmp_request=--gres=tmpspace:{size}", "--minimap2_args=-k 15",
@@ -359,3 +367,28 @@ def test_site_options_on_the_command_line(tmp_path):
     assert any("Site settings from the command line" in n for n in launch.notes)
     with pytest.raises(ValueError, match="not one of"):
         launcher.prepare(wb, PIPELINE, site_overrides={"profile": "cluster"})
+
+
+def test_slurm_tmp_request_auto_is_resolved_for_slurm_only(tmp_path, monkeypatch):
+    from epidex import slurm_tmp
+    import shutil
+    wb = tmp_path / "wb.xlsx"
+    shutil.copy(TEMPLATES / "examples" / "ChromaPlex_one-genome_EXP001.xlsx", wb)
+    (tmp_path / "gDNA").mkdir()
+    for read in ("R1", "R2"):
+        (tmp_path / "gDNA" / f"EXP001_S1_L001_{read}_001.fastq.gz").write_bytes(b"")
+    asked = []
+    monkeypatch.setattr(slurm_tmp, "detect", lambda partition=None: asked.append(partition) or
+                        slurm_tmp.TmpRequest("--gres=tmpspace:{size}", "1620G", "found it"))
+
+    launch = launcher.prepare(wb, PIPELINE, site_overrides={"slurm_queue": "long"})
+    assert asked == ["long"] and "found it" in launch.notes
+    assert launch.params["slurm_tmp_request"] == "--gres=tmpspace:{size}"
+    assert launch.params["slurm_tmp_max"] == "1620G"
+
+    launch = launcher.prepare(wb, PIPELINE, site_overrides={"slurm_tmp_max": "50G"})
+    assert launch.params["slurm_tmp_max"] == "50G"            # a set ceiling stays
+    launch = launcher.prepare(wb, PIPELINE, site_overrides={"slurm_tmp_request": "none"})
+    assert launch.params["slurm_tmp_request"] == "none" and len(asked) == 2
+    launcher.prepare(wb, PIPELINE, site_overrides={"profile": "local"})
+    assert len(asked) == 2                                    # no Slurm, no probe

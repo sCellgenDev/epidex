@@ -65,7 +65,8 @@ matched to the sample by name ([Bulk FASTQs](workbook.md)).
 ## 4. Compile the `epidex run` command
 
 Pick your setup; the command follows. Every choice is an option of
-`epidex run` and overrides the workbook's Site sheet for this run. [Where to start it](running.md#where-to-start-it) explains each place Nextflow can run.
+`epidex run` and overrides the workbook's Site sheet for this run. Leave out
+`--reference_dir` if the Site sheet already sets it. [Where to start it](running.md#where-to-start-it) explains each place Nextflow can run.
 
 <div class="cmd-builder" markdown>
 

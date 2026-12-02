@@ -1,5 +1,5 @@
 /*
- * The run-command builder on the Quick start (step 6).
+ * The run-command builder on the Quick start (step 4).
  *
  * The page holds an ordinary code block with the default command, so the
  * page reads the same without JavaScript and Material gives the block its
@@ -20,13 +20,10 @@
     { key: "profile", label: "Profile", options: [
       ["slurm", "slurm"], ["local", "local"], ["local-small", "local-small"]] },
     { key: "where", label: "Where Nextflow runs", options: [
-      ["screen", "screen"], ["sbatch", "job wrap"], ["foreground", "Foreground"]] },
-    { key: "reference", label: "reference_dir", options: [
-      ["command", "On the command line"], ["workbook", "In the workbook"]] }
+      ["screen", "screen"], ["sbatch", "job wrap"], ["foreground", "Foreground"]] }
   ];
 
-  var DEFAULTS = { os: "linux", container: "apptainer", profile: "slurm", where: "screen",
-                   reference: "command" };
+  var DEFAULTS = { os: "linux", container: "apptainer", profile: "slurm", where: "screen" };
 
   /* Why an option is unavailable with the other choices, or null. */
   function blocked(state, key, value) {
@@ -62,8 +59,8 @@
      quotes the shell removes those as well. No --outdir: the results go to
      results/ beside gDNA/, in the workbook's directory. */
   function command(state) {
-    var options = ["--profile " + state.profile, "--container_engine " + state.container];
-    if (state.reference === "command") options.push("--reference_dir <reference_dir>");
+    var options = ["--profile " + state.profile, "--container_engine " + state.container,
+                   "--reference_dir <reference_dir>"];
     var localJob = state.where === "sbatch" && state.profile !== "slurm";
     if (localJob) options.push("--max_cpus 16", "--max_memory '64 GB'");
     var run = ["epidex run " + WORKBOOK].concat(options);
@@ -89,18 +86,11 @@
     var out = ["Results go to <code>&lt;project_dir&gt;/results</code>, beside " +
                "<code>gDNA/</code>, unless the workbook's Pipeline settings sheet names an " +
                "<code>outdir</code>; add <code>--outdir DIR</code> to put them elsewhere."];
-    if (state.reference === "workbook") {
-      out.push("Needs <code>reference_dir</code> set on the workbook's Site sheet (step 4).");
-    }
     if (state.where === "sbatch") {
       out.push("<code>sbatch</code> passes your environment on: activate whatever provides " +
                "<code>epidex</code>, <code>nextflow</code> and the container runtime before " +
                "submitting. Follow it with <code>tail -f epidex_&lt;jobid&gt;.log</code>; " +
                "<code>scancel &lt;jobid&gt;</code> stops it and the jobs it submitted.");
-      if (state.profile !== "slurm") {
-        out.push("With profile <code>" + state.profile + "</code>, every task runs inside this " +
-                 "one job, so it asks for 16 CPUs and 64 GB and caps the tasks to match.");
-      }
     }
     if (state.where === "screen" && state.os === "linux") {
       out.push("On a cluster, start the session on a login node that allows long-running " +
@@ -111,17 +101,43 @@
       out.push("Closing the terminal stops the run. Start it again with <code>-- -resume</code> " +
                "added to the <code>epidex run</code> line.");
     }
-    if (state.profile === "local-small") {
-      out.push("<code>local-small</code> caps every task at 8 CPUs and 14 GB. The minimap2 and " +
-               "STAR indexes of a full mammalian genome need about 16 and 32 GB to build, so " +
-               "use a small test reference (Installation, step 4) or build the indexes elsewhere.");
-    }
+    out.push(profileNote(state));
     if (state.container === "docker") {
       out.push("Docker pulls <code>ghcr.io/scellgendev/epidex</code> once per machine, " +
                "instead of the <code>.sif</code> download below" +
                (state.os === "macos" ? "; Docker Desktop has to be running." : "."));
     }
     return out;
+  }
+
+  /* What the chosen profile does, and where it belongs. */
+  function profileNote(state) {
+    if (state.profile === "slurm") {
+      return "Profile <code>slurm</code> submits every step as its own Slurm job, so the " +
+             "chunks run in parallel across the cluster. Each job asks for the CPUs and " +
+             "memory the pipeline estimates from its input; Nextflow itself only submits " +
+             "and watches them.";
+    }
+    var note = "Profile <code>" + state.profile + "</code> runs every step on the machine " +
+               "Nextflow runs on, as many at once as its CPUs and memory allow.";
+    if (state.profile === "local-small") {
+      note += " It is meant for a 16 GB laptop or workstation and caps every task at 8 CPUs " +
+              "and 14 GB. The minimap2 and STAR indexes of a full mammalian genome need about " +
+              "16 and 32 GB to build, so use a small test reference (Installation, step 4) or " +
+              "build the indexes elsewhere.";
+    } else if (state.where === "sbatch") {
+      note += " Here that is this one job, so it asks for 16 CPUs and 64 GB and caps the " +
+              "tasks to match.";
+    } else if (state.os === "linux") {
+      note += " On a cluster, run it inside one allocation, never on the login node itself: " +
+              "start an interactive job in the session (for example <code>srun -c 16 " +
+              "--mem 64G -t 3-00:00:00 --pty bash</code>), or choose job wrap. On a " +
+              "workstation it uses the whole machine.";
+    } else {
+      note += " On a Mac that is the whole machine; Docker Desktop's resource settings " +
+              "set how much of it the tasks can use.";
+    }
+    return note;
   }
 
   function render(root, state) {
@@ -186,7 +202,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { command: command, notes: notes, settle: settle, blocked: blocked,
+    module.exports = { command: command, notes: notes, profileNote: profileNote, settle: settle, blocked: blocked,
                        DEFAULTS: DEFAULTS, ROWS: ROWS, build: build };
   }
   if (typeof document !== "undefined") {

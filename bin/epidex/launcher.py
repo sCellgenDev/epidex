@@ -62,15 +62,16 @@ SITE_SETTINGS = [
     Setting("container_engine", "apptainer", "choice", ["apptainer", "singularity", "docker"],
             "Executor", "The container runtime installed here. The pipeline runs every task "
             "from one image.", param=False),
-    Setting("slurm_tmp_request", None, "str", [], "Executor",
-            "How this cluster requests temporary disk per job, with {size} for the size "
-            "(e.g. 12G) or {gb} for the bare number: --gres=tmpspace:{size}, --tmp={size}, "
-            "--gres=nvme:{gb}. The steps that write large temporary files then ask for "
-            "what their input needs. Empty: no request, which is right on most clusters; "
-            "a request the cluster does not offer makes every job unschedulable."),
+    Setting("slurm_tmp_request", "auto", "str", [], "Executor",
+            "How a job asks this cluster for local temporary disk. auto (or empty): found "
+            "from what the nodes advertise and checked with sbatch --test-only, nothing "
+            "submitted. none: never ask. Or the form itself, with {size} for the size "
+            "(e.g. 12G) or {gb} for the bare number: --gres=tmpspace:{size}, "
+            "--tmp={size}, --gres=nvme:{gb}. Only the steps that write large temporary "
+            "files ask, for what their input needs."),
     Setting("slurm_tmp_max", None, "str", [], "Executor",
-            "Ceiling on that request, e.g. '100G': what a node can give. A step that needs "
-            "more puts its temporary files in its work directory instead."),
+            "Ceiling on that request, e.g. '100G'. Empty: with auto, 90 % of the most a "
+            "node offers; otherwise no ceiling."),
     Setting("slurm_queue", None, "str", [], "Executor",
             "Slurm partition for -profile slurm. Leave empty: jobs then go to the cluster's "
             "default partition, which is what the task sizes are made for. Name one only when "
@@ -87,10 +88,9 @@ SITE_SETTINGS = [
     Setting("work_dir", None, "path", [], "Storage",
             "Nextflow's work directory. Empty: <parent of outdir>/work.", param=False),
     Setting("tmp_dir", None, "path", [], "Storage",
-            "Where tasks write their temporary files. Empty: $TMPDIR, else /tmp. A task "
-            "uses its work directory instead when this is not writable, not visible inside "
-            "the container, in memory (tmpfs), or too small for what the task needs, and on "
-            "every retry."),
+            "A directory to try first for tasks' temporary files. Empty: each task finds "
+            "one on the node it runs on (the job's own scratch, else the node's local "
+            "disks) with room for what it needs; the work directory only when none has."),
     Setting("reference_dir", None, "path", [], "Storage",
             "The directory with one sub-directory per reference genome. The sub-directory "
             "names are the genome names used in Sample to genome / Well to genome. Each "
@@ -997,6 +997,13 @@ def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
     for s in SITE_SETTINGS:
         if s.param and site[s.key] not in (None, []):
             params[s.key] = site[s.key]
+    if (site["profile"] or "slurm") == "slurm" and str(site["slurm_tmp_request"] or "auto") == "auto":
+        from .slurm_tmp import detect
+        found = detect(site["slurm_queue"])
+        notes.append(found.reason)
+        params["slurm_tmp_request"] = found.request or "none"
+        if found.ceiling and not site["slurm_tmp_max"]:
+            params["slurm_tmp_max"] = found.ceiling
 
     run = {s.key: parse_value(s, run_raw.get(s.key)) for s in RUN_SETTINGS}
     params["input"] = str(Path(input_dir or run["input"] or workbook.parent).resolve())

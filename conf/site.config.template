@@ -40,17 +40,14 @@ params {
     // longest task -- index builds on a 28 Gbp reference are the long pole.
     // slurm_queue  = 'short'
 
-    // Where tasks write temporary files. Unset: $TMPDIR, else /tmp. A task
-    // uses its work directory instead when this is not writable, not visible
-    // in the container, or too small for it. Set it to a larger scratch when
-    // the job's /tmp is small.
+    // A directory to try first for temporary files. Unset: each task finds
+    // local disk with room on the node it runs on (assets/tmpdir.sh).
     // tmp_dir      = '/scratch/me'
 
-    // -profile slurm only: how this cluster requests temporary disk per job,
-    // {size} becoming e.g. 14G, {gb} the bare number; and the most to ask
-    // for. Leave unset where jobs need no request: one the cluster does not
-    // offer makes every job unschedulable. Common forms are listed in the
-    // documentation's Troubleshooting page.
+    // -profile slurm only: how a job asks this cluster for local temporary
+    // disk. 'auto' (the default): epidex run finds out from sinfo and
+    // sbatch --test-only. 'none': never ask. Or the form, {size} becoming
+    // e.g. 14G, {gb} the bare number; and the most to ask for.
     // slurm_tmp_request = '--gres=tmpspace:{size}'   // or '--tmp={size}', '--gres=nvme:{gb}'
     // slurm_tmp_max     = '100G'
 }

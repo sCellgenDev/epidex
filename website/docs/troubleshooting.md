@@ -74,72 +74,49 @@ killed for memory or time is retried twice, asking for more each time
 ## "Disk quota exceeded" or "No space left on device" in a task
 
 Some steps write large temporary files: the cis rescue (its candidate reads),
-fragment files (`sort`) and coverage tracks (deepTools). Before each task
-starts, the pipeline chooses where they go: `tmp_dir` if set, else `$TMPDIR`,
-else `/tmp`. It uses the task's own work directory instead when that choice
+fragment files (`sort`) and coverage tracks (deepTools). Clusters differ in
+where those can go. Some give each job its own local scratch, some keep `/tmp`
+behind a small per-user quota (100 MB is not unusual), some let a job ask for a
+volume of a given size. The pipeline works this out itself; there is nothing to
+set.
 
-- cannot be written to;
-- is not visible inside the container;
-- is held in memory (a tmpfs, which counts against the job's memory);
-- has less room than the step is estimated to need, about four times its BAM
-  for the cis rescue.
+**Where a task's temporary files go.** Before each task starts, on the node it
+runs on, the pipeline tries in order: `tmp_dir` if you set one; the job's own
+scratch (`$SLURM_TMPDIR`, a `/scratch/<job id>`-style directory, `$TMPDIR`);
+then the node's local disks (`/scratch`, `/localscratch`, `/local`, `/tmp`,
+`/var/tmp`). It takes the first one where it can reserve the space the step is
+estimated to need: about four times the BAM for the cis rescue, at least
+512 MB for any step. Reserving the space (and freeing it again) also meets a
+quota that `df` does not show. The container sees the chosen directory as
+`/var/tmp` wherever it is on the host, so no bind is needed.
 
-The task's `.command.log` says when and why, e.g. `epidex: temporary files in
-the work directory: /scratch/123 has 980 MB free and the task needs about 4100
-MB`. A task that still fails this way is retried once, with its temporary files
-in the work directory, as is every retry.
+**Asking Slurm for the space.** With `slurm_tmp_request` left at `auto`,
+`epidex run` reads what the partition's nodes advertise and tries each way of
+asking with `sbatch --test-only`, which checks a request without submitting
+anything. If one is accepted (`--gres=tmpspace:{size}`, `--gres=nvme:{gb}`,
+`--tmp={size}` ...), the steps that write large temporary files ask for what
+their input needs. The run's notes say what it found, for example `temporary
+disk: the default partition accepts --gres=tmpspace:{size}; ... up to 1620G`.
 
-If that retry fails too, the work directory's own storage is full or over
+**What the task log says.** Each task's `.command.log` names the directory it
+used and every place it passed over, with the reason: `epidex: temporary files
+not in /tmp: 512 MB is over the user's quota`. A step that still runs out is
+retried, reserving twice as much each time.
+
+**If a task warns `no local disk ... has N MB`,** nothing on that node had room,
+and the task used its work directory, which works but is slower. Then:
+
+- if your cluster offers a way to ask for local disk that was not found, set
+  it yourself: `slurm_tmp_request` on the Site sheet, e.g.
+  `--gres=scratch:{size}` (`{size}` becomes e.g. `14G`, `{gb}` the bare
+  number). Your cluster's documentation covers it under "local scratch",
+  "temporary disk" or "TMPDIR". On the command line, write it with `=` or
+  quotes: `--slurm_tmp_request '--gres=scratch:{size}'`;
+- or point `tmp_dir` at a large, fast directory every node can write to.
+
+If the retries fail as well, the work directory's own storage is full or over
 quota: check it with `df -h` and your cluster's quota command, and remove old
 runs' `work/` directories.
-
-### The job's temporary directory and the container
-
-Many clusters give each job its own temporary directory, `$TMPDIR` (for
-example `/scratch/<jobid>`), and keep `/tmp` small: a per-user quota of 100 MB
-is not unusual. A container sees only the directories bound into it, so a
-`$TMPDIR` outside them is invisible to the task, and programs then fall back to
-`/tmp` without a word. The pipeline therefore binds the top directory of the
-`$TMPDIR` that Nextflow itself runs with (`/scratch`), when there is one. That
-covers a run started as a Slurm job (the job wrap in the
-[Quick start](quickstart.md#4-compile-the-epidex-run-command)). When Nextflow runs on a login node, in
-`screen` or the foreground, its `$TMPDIR` is usually unset: add the directory
-yourself with `--container_binds /scratch`, or tasks use their work directory.
-`--bind_job_tmpdir false` turns the automatic bind off.
-
-### Requesting temporary disk space for each job
-
-On some clusters a job gets only a little temporary space unless it asks for
-more. `slurm_tmp_request` (Site sheet, site config, or the command line) tells
-the pipeline how this cluster asks; the steps that write large temporary files
-then request what their input needs, at most `slurm_tmp_max`. In the request,
-`{size}` becomes the size with its unit (`14G`) and `{gb}` the bare number of
-gigabytes (`14`). Leave it empty when your cluster needs no request: a request
-the cluster does not offer makes every job unschedulable.
-
-The common ways clusters do this:
-
-| How the cluster offers it | `slurm_tmp_request` |
-|---|---|
-| A generic resource for local scratch, a volume of that size at `$TMPDIR` | `--gres=tmpspace:{size}` (the resource's name differs: `tmpspace`, `tmpdir`, `scratch`, `disk`) |
-| Local NVMe or SSD as a generic resource, sized in GB | `--gres=nvme:{gb}` (or `ssd:{gb}`) |
-| Slurm's own `--tmp`, where nodes report their temporary disk (`TmpDisk`) | `--tmp={size}` |
-| Nodes with a local disk chosen by a feature, without a size | `--constraint=ssd` (any text without `{size}` is added as is) |
-| Every job gets a local `$TMPDIR` (or `$SLURM_TMPDIR`) without asking | leave empty |
-
-To find out which applies:
-
-```bash
-sinfo -o "%P %n %d %G" | head        # partition, node, TmpDisk (MB), generic resources
-scontrol show node <node> | grep -iE 'gres|tmpdisk'
-srun -t 5 --gres=tmpspace:20G bash -c 'echo $TMPDIR; df -h $TMPDIR'   # try a request
-```
-
-A `TmpDisk` of 0 means `--tmp` cannot be used. Your cluster's documentation
-usually covers it under "local scratch", "temporary disk" or "TMPDIR". Set
-`slurm_tmp_max` a little below what one node can give: a larger request is
-never scheduled. On the command line, write a request with `=` or quotes,
-e.g. `epidex run X.xlsx --slurm_tmp_request '--gres=tmpspace:{size}'`.
 
 ## The run finished, but Nextflow printed `[FAILED]`
 

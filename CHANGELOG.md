@@ -24,12 +24,12 @@ All notable changes to epidex are listed here. Versions follow
 - Tasks no longer write their temporary files to a small, quota-limited
   `/tmp` by accident. A job's own `$TMPDIR` (`/scratch/<jobid>`) was not bound
   into the container, so programs fell back to the node's `/tmp` ("Disk quota
-  exceeded" in the cis rescue). Its top directory is now bound
-  (`bind_job_tmpdir`), and before each task the pipeline checks that its temp
-  directory is writable, visible in the container, not in memory, and large
-  enough for the step's estimate; otherwise the task uses its work directory
-  from the start, in the same job. A task that still runs out of temp space
-  is retried once in its work directory.
+  exceeded" in the cis rescue). Now each task picks its temporary directory on
+  the node it runs on, from the job's own scratch and the node's local disks,
+  by reserving the space its step needs (which also meets a quota `df` does
+  not show). The container sees the choice as `/var/tmp`, wherever it is. The
+  work directory is used only when no local disk has room, with a warning. A
+  task that still runs out of space is retried, reserving twice as much.
 
 ### Added
 
@@ -39,12 +39,14 @@ All notable changes to epidex are listed here. Versions follow
   Ensembl, GENCODE and RefSeq layouts are read; on Ensembl's mouse annotation
   the result matches Ensembl's own GTF gene for gene and exon for exon. A GTF
   beside a GFF3 is preferred. Needs the next image.
-- `tmp_dir` (Site sheet, site config, or `epidex run --tmp_dir DIR`): where
-  tasks write temporary files; empty keeps `$TMPDIR`, else `/tmp`.
-- `slurm_tmp_request` and `slurm_tmp_max`: on a cluster where jobs ask for
-  temporary disk (`--gres=tmpspace:{size}`, `--tmp={size}`), the steps that
-  write large temporary files request what their input needs. Off by default;
-  the common forms are listed under Troubleshooting.
+- `tmp_dir` (Site sheet, site config, or `epidex run --tmp_dir DIR`): a
+  directory to try first for temporary files.
+- `slurm_tmp_request` and `slurm_tmp_max`: the steps that write large
+  temporary files ask Slurm for the local disk they need. With the default
+  `auto`, `epidex run` finds how this cluster takes such a request
+  (`--gres=tmpspace:{size}`, `--tmp={size}`, ...) from `sinfo` and checks it
+  with `sbatch --test-only`, which submits nothing; where there is none,
+  nothing is requested. `none` turns it off; a form can also be given.
 
 ### Changed
 
@@ -55,9 +57,10 @@ All notable changes to epidex are listed here. Versions follow
 - `epidex run` also takes the Site sheet's settings, for that run only:
   `--profile`, `--container_engine`, `--slurm_queue`, `--max_cpus`,
   `--max_memory`, `--max_time`, `--work_dir`.
-- The Quick start's step 6 builds the run command from a few choices (OS,
-  container, profile, where Nextflow runs, reference directory), one option
-  per line. The Running page's "Where to start it" drops its tmux tab.
+- The Quick start's step 4 builds the run command from a few choices (OS,
+  container, profile, where Nextflow runs), one option per line, and says
+  what the chosen profile does. The Running page's "Where to start it" drops
+  its tmux tab.
 
 ## [0.3.0] - 2026-12-01
 
