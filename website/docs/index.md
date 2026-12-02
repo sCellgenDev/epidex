@@ -1,6 +1,6 @@
 # epidex
 
-**epidex** processes ChromaPlex sequencing libraries: antibody-barcoded chromatin
+**epidex** (<u>e</u>pitope <u>de</u>multiple<u>x</u>er) processes ChromaPlex sequencing libraries: antibody-barcoded chromatin
 (gDNA) and, optionally, the matched transcriptome (cDNA), from single cells
 (ChromaPlex, ChromaPlex-Tx) or in bulk.
 
@@ -15,11 +15,11 @@ epidex reads those barcodes off every read pair, maps the pair to its sample's
 genome, finds the restriction site it was cut at and counts each ligation. It
 produces tagged BAMs, a BAM per sample and epitope, coverage tracks, fragment
 files, count matrices (h5ad, loom, h5mu), statistics on every read, and an
-optional QC report. One Excel workbook describes the experiment, and one
+optional QC report. One spreadsheet workbook describes the experiment, and one
 command runs it:
 
 ```bash
-epidex run EXP001_config.xlsx --input /data/EXP001 --outdir /data/EXP001/results
+epidex run EXP001_config.xlsx --input /data/EXP001
 ```
 
 <div class="metro">

@@ -4,20 +4,18 @@ From a filled-in workbook to a finished run. This page assumes the
 [installation](installation.md) is done: Nextflow, Apptainer, the epidex
 clone, its image, and a reference directory.
 
-Values you fill in are written `<like this>`.
-
 ## 1. Pick a template
 
 The blank templates are in `epidex/assets/workbooks/`:
 
 | Template | For |
 |---|---|
+| `sCellgen/ChromaPlex_config_template.xlsx` | sCellgen's standard seven-antibody panel already in the DPM table |
 | `ChromaPlex_config_template.xlsx` | Single cell: kit `ChromaPlex`, or `ChromaPlex-Tx` with the transcriptome |
-| `sCellgen/ChromaPlex_config_template.xlsx` | The same, with sCellgen's standard seven-antibody panel already in the DPM table |
 | `bulk_ChromaPlex_config_template.xlsx` | Bulk, primary antibodies: one DPM panel for every sample |
 | `bulk_ChromaFlex_config_template.xlsx` | Bulk, secondary antibodies: a DPM can report a different target per sample |
 
-Copy one next to your data and name it after the experiment:
+Copy one next to your data and name it after the experiment, outside of the `epidex/` directory:
 
 ```bash
 mkdir -p <project_dir>
@@ -37,11 +35,11 @@ cells are the ones to fill in; hover over a label for what it means.
 | Experiment | A short name, e.g. `EXP001`. It starts every output file name |
 | Kit | `ChromaPlex`, `ChromaPlex-Tx` or a bulk kit, from the drop-down |
 | Well to sample | Single cell: the sample in each well of the Round 1 plate. Leave a well empty if it was not used |
-| DPM tag / Target | Which DPM barcode was on which antibody |
-| Sample to genome | The reference genome of each sample, named as its directory under `reference_dir` |
+| DPM tag / Target | Which DPM barcode was on which antibody. The templates in `sCellgen/` are already filled-in |
+| Sample to genome | The reference genome of each sample, named as its directory under `reference_dir/` |
 
 The sample list in *Sample to genome* fills itself from the plate. Every field
-is explained on [The configuration workbook](workbook.md).
+is explained in [The configuration workbook](workbook.md).
 
 ## 3. Put the FASTQs in place
 
@@ -64,44 +62,10 @@ Any file names ending in `_R1...fastq.gz` and `_R2...fastq.gz` work, and
 several lanes are fine. Bulk experiments have one FASTQ pair per sample,
 matched to the sample by name ([Bulk FASTQs](workbook.md)).
 
-## 4. Describe the machine: the Site sheet
-
-```bash
-epidex workbook <project_dir>/<experiment>_config.xlsx \
-    --set profile=slurm \
-    --set reference_dir=/path/to/references
-```
-
-`epidex workbook` adds three sheets to the workbook, or refreshes them:
-
-- **Site**: the machine. `profile` is `slurm` (every task a Slurm job),
-  `local` (this machine) or `local-small` (a laptop with 8 threads and 16 GB).
-  `reference_dir` is the directory holding one sub-directory per genome.
-- **Pipeline settings**: every pipeline setting with its default. Change only
-  what this run needs.
-- **Report**: the optional QC report. Set `make_report` to TRUE to render it.
-
-`--set` fills in a value from the command line; you can also type it into the
-sheet. The Site sheet is the same for every run on a machine, so copy it
-between workbooks.
-
-## 5. Check everything
-
-```bash
-epidex run <project_dir>/<experiment>_config.xlsx --dry-run
-```
-
-This reads the workbook, finds and matches the FASTQs, checks the genomes, and
-prints the Nextflow command without starting it. Fix anything it reports as
-an `ERROR`; a `NOTE` is information.
-
-## 6. Run
+## 4. Compile the `epidex run` command
 
 Pick your setup; the command follows. Every choice is an option of
-`epidex run` and overrides the workbook's Site sheet for this run, so the
-command works whatever step 4 set. Struck-through options do not go with the
-others (hover for why). [Where to start it](running.md#where-to-start-it)
-explains each place Nextflow can run.
+`epidex run` and overrides the workbook's Site sheet for this run. [Where to start it](running.md#where-to-start-it) explains each place Nextflow can run.
 
 <div class="cmd-builder" markdown>
 
@@ -116,6 +80,8 @@ epidex run <experiment>_config.xlsx \
 
 </div>
 
+Adding the `--dry-run` will read the workbook, find and match the FASTQs, check the genomes, and print the Nextflow command without starting it. Fix anything it reports as an `ERROR`; a `NOTE` is information.
+
 The very first run also downloads the pipeline's image into
 `epidex/` (about 450 MB, checksum checked), unless you built it; see
 [Getting the image](container.md#automatic-download).
@@ -129,11 +95,10 @@ If the run stops, fix the cause and resume it: anything after `--` goes to
 Nextflow.
 
 ```bash
-epidex run <experiment>_config.xlsx --outdir <project_dir>/results -- -resume
+epidex run <experiment>_config.xlsx <other parameters> -- -resume
 ```
 
-`-resume` only skips finished steps when `keep_intermediates` is TRUE on the
-Pipeline settings sheet; set it for a first run of a new kind of library.
+`-resume` only skips finished steps when `keep_intermediates` was set to TRUE.
 
 ## 7. The results
 
@@ -158,10 +123,9 @@ The [Workflow](workflow.md#the-output-tree) page shows the tree in full, and
 | Optional there | a GTF or GFF3, a `*blacklist*.bed.gz` | a `*blacklist*.bed.gz` | a GTF or GFF3, a `*blacklist*.bed.gz` |
 | Built on first use, in `index/` | bgzipped FASTA, `.fai`, `chrom.sizes`, minimap2 index, cut sites | the same plus the STAR index | the same as ChromaPlex |
 
-**The GTF.** Only `ChromaPlex-Tx` needs it: STAR's index and the gene counts
-use it. A GFF3 works too: it is converted to GTF on first use and kept as
-`index/annotation.gtf.gz`. It is still worth keeping one for every genome, because the QC
-report draws its gene track from a GTF (the Report sheet's `gtf` setting).
+**The GTF/GFF.** Only `ChromaPlex-Tx` needs it: STAR's index and the gene counts
+use it. It is still worth keeping one for every genome, because the (optional) QC
+report draws its gene track from a GTF/GFF (the Report sheet's `gtf`/`gff` setting).
 
 **The blacklist** is optional for every kit. When present, its regions are
 left out of the coverage tracks and the matrices.

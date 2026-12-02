@@ -8,7 +8,7 @@ epidex needs four things on the machine that runs it:
 4. **A reference** for each genome you map to.
 
 Nothing else is installed on the host. Each step takes a few minutes, apart
-from building the image (10 to 30 minutes) and downloading references.
+from (optionally) building the image (10 to 30 minutes) and downloading references.
 
 ## Platforms
 
@@ -27,9 +27,7 @@ git clone https://github.com/scellgendev/epidex.git
 ```
 
 The clone holds the pipeline, its launcher `epidex` and the workbook
-templates. It holds no test data and no references. The `website/` directory
-is the source of this site and is not needed to run anything. The rest of
-this documentation writes `epidex/` for the clone, wherever you put it.
+templates. It holds no test data and no references.
 
 Put the launcher on your `PATH`, so `epidex` works from any directory, in
 Slurm jobs too:
@@ -40,6 +38,7 @@ Slurm jobs too:
     cd epidex
     echo "export PATH=\"$PWD:\$PATH\"" >> ~/.bashrc
     source ~/.bashrc
+    command -v epidex   # should show the path to the epidex launcher
     ```
 
     On most clusters a login shell reads `~/.bashrc` through
@@ -54,9 +53,6 @@ Slurm jobs too:
     source ~/.zshrc
     ```
 
-`$PWD` is written out as the clone's full path when the line is added, so it
-keeps working from anywhere. Check with `command -v epidex`.
-
 ## 2. Host software
 
 | Software | Version | Why |
@@ -66,15 +62,15 @@ keeps working from anywhere. Check with `command -v epidex`.
 | [Apptainer](https://apptainer.org/) or Singularity | any recent | Runs the container image. On a cluster, use the one the site installed ([why](container.md#failed-to-create-user-namespace-operation-not-permitted)) |
 | Python 3 with `openpyxl` | optional | Reads the workbook on the host. Without it, the launcher reads the workbook inside the image |
 
-=== "micromamba or conda"
+=== "conda"
 
-    The clone's `environment.yml` holds Nextflow, Java 17 and Python with
+    `epidex/environment.yml` holds Nextflow, Java 17 and Python with
     openpyxl. The container runtime is not in it: install that system-wide,
     or load the cluster's module.
 
     ```bash
-    micromamba create -f epidex/environment.yml     # or: conda env create -f ...
-    micromamba activate epidex
+    conda create -f epidex/environment.yml
+    conda activate epidex
     nextflow -version
     ```
 
@@ -117,6 +113,17 @@ file.
 
 Do something only in these cases, and before the first run:
 
+=== "Download ahead of time"
+
+    When the machine that starts runs has no internet access (a compute node
+    on some clusters), download it once on a machine that has, such as a
+    login node:
+
+    ```bash
+    cd epidex/
+    containers/download_image.sh         # the same download and checksum check
+    ```
+
 === "Build it instead"
 
     For another architecture, after changing the pipeline's Python code, or
@@ -129,17 +136,6 @@ Do something only in these cases, and before the first run:
     ```
 
     A run finds it there and downloads nothing.
-
-=== "Download ahead of time"
-
-    When the machine that starts runs has no internet access (a compute node
-    on some clusters), download it once on a machine that has, such as a
-    login node:
-
-    ```bash
-    cd epidex/
-    containers/download_image.sh         # the same download and checksum check
-    ```
 
 [Getting the image](container.md) has the details, an image kept elsewhere,
 and the Apptainer problems a new installation can run into.
@@ -173,9 +169,9 @@ them, not a guess. To add a genome, add a directory.
 === "Download from Ensembl"
 
     ```bash
-    mkdir -p references/mm39 && cd references/mm39
-    curl -O https://ftp.ensembl.org/pub/release-116/fasta/mus_musculus/dna/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz
-    curl -O https://ftp.ensembl.org/pub/release-116/gtf/mus_musculus/Mus_musculus.GRCm39.116.gtf.gz
+    mkdir -p references/GRCh38 && cd references/GRCh38
+    curl -O https://ftp.ensembl.org/pub/release-116/fasta/homo_sapiens/dna/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz
+    curl -O https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz
     ```
 
 === "A blacklist"
@@ -196,9 +192,9 @@ them, not a guess. To add a genome, add a directory.
 
     ```bash
     apptainer exec -B /refs epidex-0.3.0.sif env CHROMS="1 2" \
-        FASTA_IN=/refs/Mus_musculus.GRCm39.dna_sm.primary_assembly.fa.gz \
-        GTF_IN=/refs/Mus_musculus.GRCm39.116.gtf.gz \
-        OUT_DIR=references/mm39_small \
+        FASTA_IN=/refs/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz \
+        GTF_IN=/refs/Homo_sapiens.GRCh38.116.gtf.gz \
+        OUT_DIR=references/GRCh38_small \
         bin/prepare_test_reference.sh
     ```
 
@@ -208,7 +204,7 @@ them, not a guess. To add a genome, add a directory.
 
 Tell the pipeline where the references are with `reference_dir` on the
 workbook's Site sheet. A single reference can also be given by path:
-`--fasta /refs/GRCm39.fa.gz --gtf /refs/GRCm39.116.gtf.gz`.
+`--fasta /refs/GRCh38.fa.gz --gtf /refs/GRCh38.116.gtf.gz`.
 
 ## 5. Check the installation
 
