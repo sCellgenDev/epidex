@@ -286,6 +286,13 @@ def test_pipeline_params_without_separator(monkeypatch, tmp_path, capsys):
     assert params == ["--reference_dir", "/refs", "--mapq_threshold=10", "--keep_intermediates"]
     assert split(["--max_motif_distance_upstream", "-2"], names | {"max_motif_distance_upstream"}
                  )[1] == ["--max_motif_distance_upstream", "-2"]
+    # a value that is itself a flag: passed on as one --name=value
+    assert {"tmp_dir", "slurm_tmp_request", "slurm_tmp_max", "bind_job_tmpdir"} <= names
+    assert split(["--slurm_tmp_request", "--gres=tmpspace:{size}", "--minimap2_args", "-k 15",
+                  "--tmp_dir", "/scratch"], names)[1] == [
+        "--slurm_tmp_request=--gres=tmpspace:{size}", "--minimap2_args=-k 15",
+        "--tmp_dir", "/scratch"]
+    assert split(["--slurm_tmp_request=--tmp={size}"], names)[1] == ["--slurm_tmp_request=--tmp={size}"]
 
     seen = {}
 

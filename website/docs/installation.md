@@ -69,7 +69,7 @@ Slurm jobs too:
     or load the cluster's module.
 
     ```bash
-    conda create -f epidex/environment.yml
+    conda create -f ./environment.yml
     conda activate epidex
     nextflow -version
     ```
@@ -214,10 +214,10 @@ The launcher is on your `PATH`:
 epidex --help
 ```
 
-The image, once a run has downloaded it (or you built it):
+The image, once a run has downloaded it, you run this command, or you built it:
 
 ```bash
-apptainer exec epidex/epidex-0.3.0.sif epidex-demux --help > /dev/null && echo "image OK"
+apptainer exec ./epidex-0.3.0.sif epidex-demux --help > /dev/null && echo "image OK"
 ```
 
 The launcher, with one of the example workbooks and two empty placeholder
@@ -228,7 +228,7 @@ be downloaded). The example names `hg38`, so the reference directory needs
 
 ```bash
 mkdir -p /tmp/epidex-check/gDNA
-cp epidex/assets/workbooks/examples/ChromaPlex_one-genome_EXP001.xlsx /tmp/epidex-check/
+cp ./assets/workbooks/examples/ChromaPlex_one-genome_EXP001.xlsx /tmp/epidex-check/
 cd /tmp/epidex-check
 touch gDNA/EXP001_S1_L001_R1_001.fastq.gz gDNA/EXP001_S1_L001_R2_001.fastq.gz
 epidex run ChromaPlex_one-genome_EXP001.xlsx --dry-run --reference_dir /path/to/references

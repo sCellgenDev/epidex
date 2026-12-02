@@ -39,6 +39,20 @@ params {
     // cluster default. Pick one whose time limit covers three attempts of the
     // longest task -- index builds on a 28 Gbp reference are the long pole.
     // slurm_queue  = 'short'
+
+    // Where tasks write temporary files. Unset: $TMPDIR, else /tmp. A task
+    // uses its work directory instead when this is not writable, not visible
+    // in the container, or too small for it. Set it to a larger scratch when
+    // the job's /tmp is small.
+    // tmp_dir      = '/scratch/me'
+
+    // -profile slurm only: how this cluster requests temporary disk per job,
+    // {size} becoming e.g. 14G, {gb} the bare number; and the most to ask
+    // for. Leave unset where jobs need no request: one the cluster does not
+    // offer makes every job unschedulable. Common forms are listed in the
+    // documentation's Troubleshooting page.
+    // slurm_tmp_request = '--gres=tmpspace:{size}'   // or '--tmp={size}', '--gres=nvme:{gb}'
+    // slurm_tmp_max     = '100G'
 }
 
 /*

@@ -62,6 +62,15 @@ SITE_SETTINGS = [
     Setting("container_engine", "apptainer", "choice", ["apptainer", "singularity", "docker"],
             "Executor", "The container runtime installed here. The pipeline runs every task "
             "from one image.", param=False),
+    Setting("slurm_tmp_request", None, "str", [], "Executor",
+            "How this cluster requests temporary disk per job, with {size} for the size "
+            "(e.g. 12G) or {gb} for the bare number: --gres=tmpspace:{size}, --tmp={size}, "
+            "--gres=nvme:{gb}. The steps that write large temporary files then ask for "
+            "what their input needs. Empty: no request, which is right on most clusters; "
+            "a request the cluster does not offer makes every job unschedulable."),
+    Setting("slurm_tmp_max", None, "str", [], "Executor",
+            "Ceiling on that request, e.g. '100G': what a node can give. A step that needs "
+            "more puts its temporary files in its work directory instead."),
     Setting("slurm_queue", None, "str", [], "Executor",
             "Slurm partition for -profile slurm. Leave empty: jobs then go to the cluster's "
             "default partition, which is what the task sizes are made for. Name one only when "
@@ -77,6 +86,11 @@ SITE_SETTINGS = [
             param=False),
     Setting("work_dir", None, "path", [], "Storage",
             "Nextflow's work directory. Empty: <parent of outdir>/work.", param=False),
+    Setting("tmp_dir", None, "path", [], "Storage",
+            "Where tasks write their temporary files. Empty: $TMPDIR, else /tmp. A task "
+            "uses its work directory instead when this is not writable, not visible inside "
+            "the container, in memory (tmpfs), or too small for what the task needs, and on "
+            "every retry."),
     Setting("reference_dir", None, "path", [], "Storage",
             "The directory with one sub-directory per reference genome. The sub-directory "
             "names are the genome names used in Sample to genome / Well to genome. Each "
@@ -1240,6 +1254,12 @@ def take_site_options(tokens: list[str]) -> tuple[dict[str, str], list[str]]:
     return site, rest
 
 
+#: Parameters whose value is itself a command-line flag ('--gres=tmpspace:{size}',
+#: '-k 15'): the word after them is their value even when it starts with a dash,
+#: and Nextflow gets them as one --name=value, which it cannot misread as a switch.
+_FLAG_VALUED = {"slurm_tmp_request", "minimap2_args"}
+
+
 def split_pipeline_params(argv: list[str], names: set[str]) -> tuple[list[str], list[str]]:
     """Take `--<parameter> [value]` and `--<parameter>=value` out of argv,
     for the pipeline's own parameters. A parameter with no value after it is
@@ -1250,6 +1270,11 @@ def split_pipeline_params(argv: list[str], names: set[str]) -> tuple[list[str], 
     while i < len(argv):
         token = argv[i]
         name = token[2:].split("=", 1)[0] if token.startswith("--") else None
+        if (name in _FLAG_VALUED and name in names and "=" not in token
+                and i + 1 < len(argv)):
+            params.append(f"--{name}={argv[i + 1]}")
+            i += 2
+            continue
         if name and name in names and name not in _RUN_OPTIONS:
             params.append(token)
             following = argv[i + 1] if i + 1 < len(argv) else None

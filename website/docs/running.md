@@ -27,7 +27,7 @@ epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow 
 | `--outdir DIR` | Where the results go. Default: `<input>/results`, unless the sheet names one |
 | `--dry-run` | Check the workbook, the FASTQs and the genomes; print the Nextflow command; start nothing |
 | `--<parameter> VALUE` | Any [pipeline parameter](modules/parameters.md), for this run only; it overrides the workbook: `--reference_dir /refs`, `--gdna_read_mode r1`. A misspelt one is refused, with the closest name suggested |
-| `--<Site setting> VALUE` | Any Site sheet setting, for this run only: `--profile local`, `--container_engine docker`, `--slurm_queue long`, `--max_cpus 16`, `--max_memory '64 GB'`, `--max_time 2d`, `--work_dir DIR` |
+| `--<Site setting> VALUE` | Any Site sheet setting, for this run only: `--profile local`, `--container_engine docker`, `--slurm_queue long`, `--max_cpus 16`, `--max_memory '64 GB'`, `--max_time 2d`, `--work_dir DIR`, `--tmp_dir DIR` |
 | `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins. Nextflow's own options (one dash) go here: `-- -resume`, `-- -profile slurm,apptainer,test` |
 
 The launcher reads the workbook, checks it and the FASTQs it points at, makes
@@ -153,8 +153,10 @@ The Site sheet holds what describes the machine rather than the experiment:
 | `profile` | `slurm`, `local` or `local-small` (see [Profiles](#profiles)) |
 | `container_engine` | `apptainer` (default), `singularity` or `docker` |
 | `slurm_queue` | A Slurm partition; empty uses the cluster's default |
+| `slurm_tmp_request`, `slurm_tmp_max` | How this cluster requests temporary disk per job (`--gres=tmpspace:{size}`, `--tmp={size}`), and the most to ask for; empty requests nothing ([common forms](troubleshooting.md#requesting-temporary-disk-space-for-each-job)) |
 | `max_cpus`, `max_memory`, `max_time` | Ceilings for any one task; empty for none |
 | `work_dir` | Nextflow's work directory; empty puts it beside `outdir` |
+| `tmp_dir` | Where tasks write temporary files; empty uses `$TMPDIR`, else `/tmp`. A task uses its work directory instead when this is not writable, not visible in the container, or too small for it ([Troubleshooting](troubleshooting.md#disk-quota-exceeded-or-no-space-left-on-device-in-a-task)) |
 | `reference_dir`, `index_dir` | Where the genomes are, and where their indexes are kept when the reference tree is read-only |
 | `container_image`, `container_binds` | The image, and extra directories to make visible inside it |
 | `email`, `email_on_fail` | Mail when the run finishes, or only when it fails |

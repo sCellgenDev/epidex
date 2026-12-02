@@ -29,6 +29,7 @@ PAGES = {
     "configuration.md": "configuration.md",
     "outputs.md": "outputs.md",
     "containers.md": "container.md",
+    "troubleshooting.md": "troubleshooting.md",
     "cis_rescue.md": "dev/rescue.md",
     "performance.md": "dev/performance.md",
 }

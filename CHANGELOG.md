@@ -21,6 +21,15 @@ All notable changes to epidex are listed here. Versions follow
   start of every run.
 - No more "Process 'EPIDEX:COLLECT_VERSIONS' cannot be executed by 'slurm'
   executor" warning: that process runs inside Nextflow and now says so.
+- Tasks no longer write their temporary files to a small, quota-limited
+  `/tmp` by accident. A job's own `$TMPDIR` (`/scratch/<jobid>`) was not bound
+  into the container, so programs fell back to the node's `/tmp` ("Disk quota
+  exceeded" in the cis rescue). Its top directory is now bound
+  (`bind_job_tmpdir`), and before each task the pipeline checks that its temp
+  directory is writable, visible in the container, not in memory, and large
+  enough for the step's estimate; otherwise the task uses its work directory
+  from the start, in the same job. A task that still runs out of temp space
+  is retried once in its work directory.
 
 ### Added
 
@@ -30,6 +39,12 @@ All notable changes to epidex are listed here. Versions follow
   Ensembl, GENCODE and RefSeq layouts are read; on Ensembl's mouse annotation
   the result matches Ensembl's own GTF gene for gene and exon for exon. A GTF
   beside a GFF3 is preferred. Needs the next image.
+- `tmp_dir` (Site sheet, site config, or `epidex run --tmp_dir DIR`): where
+  tasks write temporary files; empty keeps `$TMPDIR`, else `/tmp`.
+- `slurm_tmp_request` and `slurm_tmp_max`: on a cluster where jobs ask for
+  temporary disk (`--gres=tmpspace:{size}`, `--tmp={size}`), the steps that
+  write large temporary files request what their input needs. Off by default;
+  the common forms are listed under Troubleshooting.
 
 ### Changed
 

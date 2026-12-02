@@ -740,8 +740,44 @@ genome index, say) wants a longer partition named here. There is deliberately
 no tmpdir request: SLURM's own `--tmp` filters on TmpDisk, which many sites
 leave at 0, and `--gres=tmpdir:N` only works where a `tmpdir` GRES is defined
 — neither is portable, and both make jobs unschedulable where they do not
-apply. Processes that need real scratch check TMPDIR's free space themselves
-and fall back to the task directory (see `modules/star_genomegenerate`).
+apply. Temporary files go to `tmp_dir` instead, with the task directory as
+the fallback (below).
+
+**`tmp_dir`** (`null`) — where tasks write their temporary files (Python's
+`tempfile`, deepTools, `sort`). `null` keeps the system's: `$TMPDIR`, else
+`/tmp`. Before each task, `assets/tmpdir.sh` checks the choice and uses the
+task's own work directory instead when it cannot be written to, is not
+visible inside the container, is a tmpfs (memory) for a step that needs space,
+or has less free space than the step's estimate (`ext.tmp_bytes` in
+`conf/modules.config`: four times the BAM for the cis rescue, twice for
+fragments, once for coverage). Every retry uses the work directory too, and a
+first attempt that fails with "No space left on device" or "Disk quota
+exceeded" is retried. The copy in the work directory is removed when the task
+succeeds. Set it to scratch larger than `/tmp` (`/scratch/$USER`); it is bound
+into the container. Under Docker only `tmp_dir` is mounted (the host's `/tmp`
+is not the container's), so without it tasks use their work directory. The
+STAR index build sizes its own scratch the same way
+(see `modules/star_genomegenerate`).
+
+**`bind_job_tmpdir`** (`true`) — bind the top directory of the `$TMPDIR` that
+Nextflow runs with (`/scratch/<jobid>` gives `/scratch`) into the container, so
+tasks can use their own job's temporary directory. Without it a per-job
+`$TMPDIR` is invisible inside the container and programs fall back to `/tmp`,
+which on many clusters has a small per-user quota. Turn it off only when that
+directory exists on the node running Nextflow but not on the compute nodes.
+
+**`slurm_tmp_request`** (`null`) — how this cluster requests temporary disk
+per job, e.g. `--gres=tmpspace:{size}`, `--tmp={size}`, `--gres=nvme:{gb}`.
+`{size}` becomes the size with a unit (`14G`), `{gb}` the bare number. Only the
+steps with an estimate ask, for the estimate plus 10 % and 1 GB, at most
+`slurm_tmp_max`. `null` requests nothing, the only value that works on every
+cluster: a request the cluster does not offer makes every job unschedulable.
+See [Troubleshooting](troubleshooting.md#requesting-temporary-disk-space-for-each-job)
+for the common forms.
+
+**`slurm_tmp_max`** (`null`) — the most `slurm_tmp_request` asks for, e.g.
+`100G`; set it a little below what one node can give. A step whose estimate is
+larger uses its work directory instead.
 
 **`container_image`** (default: `$EPIDEX_IMAGE`, else
 `epidex-<version>.sif` of this pipeline's own version, in the pipeline

@@ -25,7 +25,9 @@ process REPORT_PREP {
     // Out of memory or time: retried with more, like every task. Anything
     // else is ignored rather than failing the run: the render computes
     // whatever is missing from the cache itself.
-    errorStrategy { task.exitStatus in ((130..145) + 104 + Integer.MAX_VALUE) && task.attempt <= 2 ? 'retry' : 'ignore' }
+    // A first attempt that ran out of temp space is retried too, as in
+    // conf/base.config: the retry puts its temporary files in the work directory.
+    errorStrategy { (task.exitStatus in ((130..145) + 104 + Integer.MAX_VALUE) || (task.attempt == 1 && new File("${task.workDir}/.command.err").with { err -> err.exists() && err.text =~ /(?i)no space left on device|disk quota exceeded|errno 28\b|errno 122\b/ })) && task.attempt <= 2 ? 'retry' : 'ignore' }
 
     input:
     tuple val(genome), val(kind), val(single_cell), path(inputs, stageAs: 'inputs/*')

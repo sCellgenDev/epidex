@@ -187,7 +187,7 @@ hover comment on every setting, and every cell locked except the values:
 
 | Sheet | Holds |
 |---|---|
-| `Site` | the machine: `profile` (`slurm`, `local`, `local-small`), `container_engine`, `slurm_queue`, `max_cpus`, `max_memory`, `max_time`, `work_dir`, `reference_dir`, `index_dir`, `container_image`, `container_binds`, `email`, `email_on_fail` |
+| `Site` | the machine: `profile` (`slurm`, `local`, `local-small`), `container_engine`, `slurm_tmp_request`, `slurm_tmp_max`, `slurm_queue`, `max_cpus`, `max_memory`, `max_time`, `work_dir`, `tmp_dir`, `reference_dir`, `index_dir`, `container_image`, `container_binds`, `email`, `email_on_fail` |
 | `Pipeline settings` | the run: `input`, `outdir`, `genomes`, and every pipeline parameter, described as in the [Parameter reference](modules/parameters.md) |
 | `Report` | the [QC report](report.md): `make_report`, the reference annotation (`gtf`, `reference_presets`, `cell_types`), cells, regions and tracks, tornado plots, theme and figure dpi |
 

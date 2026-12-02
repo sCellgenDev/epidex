@@ -100,7 +100,7 @@ epidex run <experiment>_config.xlsx <other parameters> -- -resume
 
 `-resume` only skips finished steps when `keep_intermediates` was set to TRUE.
 
-## 7. The results
+## 5. The results
 
 ```text
 <project_dir>/results/
