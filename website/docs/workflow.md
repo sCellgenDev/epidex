@@ -82,7 +82,7 @@ described file by file on [Outputs](outputs.md).
 │       │       ├── EXP001__tumour-1__H3K27me3__all.bam (+ .csi)
 │       │       └── EXP001__tumour-1__H3K27me3__homotone.bam ...
 │       ├── bigwig/        EXP001__tumour-1__H3K27me3__all.bw ...
-│       ├── fragments/     EXP001__tumour-1__H3K27me3__all.fragments.tsv.gz (+ .tbi) ...
+│       ├── fragments/     EXP001__tumour-1__H3K27me3__all.fragments.tsv.gz (+ .csi) ...
 │       ├── h5ad/          EXP001__tumour-1__H3K27me3__all.h5ad ...
 │       ├── loom/          EXP001__all.epi.loom, EXP001__all.rna.loom, split/ per sample
 │       ├── h5mu/          EXP001__all.h5mu, EXP001__homotone.h5mu
@@ -281,7 +281,7 @@ and 3 barcodes; one or many reference genomes.
                                            |              |              |
                                      cells.txt  ***       v              v
                                    + cells.yaml ***    *.bw ***  *.fragments.tsv.gz
-                                           |                          + .tbi  ***
+                                           |                          + .csi  ***
                      +---------------------+---------------------+
                      |                     |                     |
                      v                     v                     v

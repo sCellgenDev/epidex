@@ -3,6 +3,11 @@
 One line per fragment: ``chrom start end barcode count``, bgzipped and
 tabix-indexed -- the format snapatac2 and friends expect.
 
+The index is CSI by default (``<file>.csi``). A TBI index (``.tbi``), which some
+R tools look for, cannot hold a position past 2^29 (about 537 Mbp; several
+axolotl chromosomes are longer), so a file asked to have one but holding such
+a position gets a CSI index instead, with a note.
+
 Given several BAMs -- one epitope's split BAMs, one per sample -- they become
 one file. The barcode already carries its sample, so nothing is lost by
 combining them.
@@ -38,6 +43,10 @@ import pysam
 from .core import cell_identity
 from .counting import alignment_passes, counts_once
 
+#: The furthest end a TBI index can address (htslib: 1 << (14 + 5 * 3)).
+TBI_MAX_END = 1 << 29
+INDEX_FORMATS = ("csi", "tbi")
+
 
 def fragment_interval(read: pysam.AlignedSegment) -> tuple[int, int] | None:
     """Half-open outer span of the fragment this read represents.
@@ -63,8 +72,17 @@ def write_fragments(
     mapq_threshold: int = 0,
     threads: int = 1,
     sort_memory: str = "1G",
+    index: str = "csi",
 ) -> dict[str, int]:
+    """Write the fragment file and its index; the counters.
+
+    ``index`` is ``csi`` or ``tbi``; see the module docstring for when ``tbi``
+    becomes ``csi``.
+    """
+    if index not in INDEX_FORMATS:
+        raise ValueError(f"index must be one of {', '.join(INDEX_FORMATS)}, not {index!r}")
     tsv_out = Path(tsv_out)
+    furthest = 0
     # Seeded rather than left to the Counter, which omits a key it never
     # incremented, so the schema does not depend on which counters a run hit.
     stats: Counter[str] = Counter(
@@ -90,6 +108,7 @@ def write_fragments(
                             stats["no_fragment_length"] += 1
                             continue
                         start, end = interval
+                        furthest = max(furthest, end)
                         out.write(
                             f"{read.reference_name}\t{start}\t{end}\t"
                             f"{cell}\t1\n"
@@ -106,7 +125,14 @@ def write_fragments(
 
         pysam.tabix_compress(str(ordered), str(tsv_out), force=True)
 
-    pysam.tabix_index(str(tsv_out), preset="bed", force=True)
+    if index == "tbi" and furthest > TBI_MAX_END:
+        print(f"NOTE: {tsv_out.name}: a fragment ends at {furthest:,}, past the "
+              f"{TBI_MAX_END:,} a TBI index can hold; writing a CSI index instead",
+              file=sys.stderr)
+        index = "csi"
+    for stale in (tsv_out.with_name(tsv_out.name + ".tbi"), tsv_out.with_name(tsv_out.name + ".csi")):
+        stale.unlink(missing_ok=True)
+    pysam.tabix_index(str(tsv_out), preset="bed", force=True, csi=index == "csi")
     return dict(stats)
 
 
@@ -122,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-mapping-quality", type=int, default=0)
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--sort-memory", default="1G")
+    parser.add_argument("--index", choices=INDEX_FORMATS, default="csi",
+                        help="Index format; tbi becomes csi for a position past 2^29")
     parser.add_argument("--statistics", help="Path to write a YAML statistics file")
     args = parser.parse_args(argv)
 
@@ -131,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         mapq_threshold=args.min_mapping_quality,
         threads=args.threads,
         sort_memory=args.sort_memory,
+        index=args.index,
     )
     if args.statistics:
         import yaml

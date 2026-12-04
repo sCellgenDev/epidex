@@ -57,7 +57,7 @@ file is used, and a missing one is an error.
 ```bash
 cd epidex/
 containers/download_image.sh                     # the same download and check, now
-containers/download_image.sh --dest /shared/images/epidex-0.3.0.sif   # somewhere else
+containers/download_image.sh --dest /shared/images/epidex-0.3.1.sif   # somewhere else
 ```
 
 Use it when the machine that starts runs has no internet access, or to put
@@ -68,10 +68,10 @@ existing file. It needs only `python3`.
 Without the clone, with `curl`:
 
 ```bash
-v=0.3.0
+v=0.3.1
 curl -LO https://github.com/scellgendev/epidex/releases/download/v$v/epidex-$v.sif
 curl -LO https://github.com/scellgendev/epidex/releases/download/v$v/epidex-$v.sif.sha256
-sha256sum -c epidex-$v.sif.sha256          # prints: epidex-0.3.0.sif: OK
+sha256sum -c epidex-$v.sif.sha256          # prints: epidex-0.3.1.sif: OK
 ```
 
 Every release and its image are listed at
@@ -116,7 +116,7 @@ containers/build_image.sh
 Then check it:
 
 ```bash
-apptainer exec epidex-0.3.0.sif epidex-demux --help > /dev/null && echo "image OK"
+apptainer exec epidex-0.3.1.sif epidex-demux --help > /dev/null && echo "image OK"
 ```
 
 Nothing needs configuring afterwards: the pipeline finds the image in its own
@@ -149,11 +149,11 @@ Four ways around it:
 - **Copy a built image.** Have someone build it once on a machine of the same
   architecture and copy the `.sif` over. It is one self-contained file and
   needs nothing on the receiving machine but Apptainer.
-- **Remote build.** `apptainer build --remote epidex-0.3.0.sif containers/epidex.def`
+- **Remote build.** `apptainer build --remote epidex-0.3.1.sif containers/epidex.def`
   builds on the Sylabs cloud builder. It needs an account and a token, but no
   local privileges.
 - **Ask the administrator** to enable user namespaces, or to build the image
-  with root (`sudo apptainer build epidex-0.3.0.sif containers/epidex.def`).
+  with root (`sudo apptainer build epidex-0.3.1.sif containers/epidex.def`).
 
 Put the `.sif` in the pipeline directory, or tell the pipeline where it is.
 
@@ -162,9 +162,9 @@ Put the `.sif` in the pipeline directory, or tell the pipeline where it is.
 Any of these works, and the first one found wins (see the order above):
 
 ```bash
-epidex workbook EXP001_config.xlsx --set container_image=/shared/images/epidex-0.3.0.sif   # on the Site sheet
-export EPIDEX_IMAGE=/shared/images/epidex-0.3.0.sif                                         # for every run
-nextflow run epidex/ ... --container_image /shared/images/epidex-0.3.0.sif           # Nextflow directly
+epidex workbook EXP001_config.xlsx --set container_image=/shared/images/epidex-0.3.1.sif   # on the Site sheet
+export EPIDEX_IMAGE=/shared/images/epidex-0.3.1.sif                                         # for every run
+nextflow run epidex/ ... --container_image /shared/images/epidex-0.3.1.sif           # Nextflow directly
 ```
 
 A local `.sif` is used as it is: nothing is pulled, unpacked or cached. A
@@ -193,14 +193,14 @@ epidex run EXP001_config.xlsx --outdir results
 With Nextflow directly, add the profile: `-profile docker`. Docker pulls the
 image the first time a task needs it and keeps it, so each machine downloads
 it once; nothing has to be prepared. To pull it ahead of time:
-`docker pull ghcr.io/scellgendev/epidex:0.3.0`.
+`docker pull ghcr.io/scellgendev/epidex:0.3.1`.
 
 To build it yourself instead (from the repository root; on a Mac this builds
 the arm64 image):
 
 ```bash
-docker build -f containers/Dockerfile -t epidex:0.3.0 .
-epidex workbook EXP001_config.xlsx --set container_image=epidex:0.3.0
+docker build -f containers/Dockerfile -t epidex:0.3.1 .
+epidex workbook EXP001_config.xlsx --set container_image=epidex:0.3.1
 ```
 
 Tasks run as your own user (`-u $(id -u):$(id -g)`), so the results belong to
@@ -284,7 +284,7 @@ nothing is pulled and nothing is unpacked. If you do pull:
    ```bash
    export APPTAINER_TMPDIR=/scratch/$USER/apptainer-tmp
    mkdir -p "$APPTAINER_TMPDIR"
-   apptainer build /shared/images/epidex-0.3.0.sif docker://<registry>/epidex:0.3.0
+   apptainer build /shared/images/epidex-0.3.1.sif docker://<registry>/epidex:0.3.1
    ```
    Then set `--container_image` to that `.sif`. Nothing is pulled at runtime.
 
@@ -372,7 +372,7 @@ into the project's `references/` directory.
 ### Checking the image
 
 ```bash
-apptainer exec epidex-0.3.0.sif bash -c '
+apptainer exec epidex-0.3.1.sif bash -c '
     samtools --version | head -1
     minimap2 --version
     STAR --version
@@ -387,5 +387,5 @@ apptainer exec epidex-0.3.0.sif bash -c '
 If a reference path is the problem, this shows it directly:
 
 ```bash
-apptainer exec -B /refs epidex-0.3.0.sif ls -l /refs/GRCm39.fa.gz
+apptainer exec -B /refs epidex-0.3.1.sif ls -l /refs/GRCm39.fa.gz
 ```

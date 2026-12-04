@@ -10,8 +10,8 @@
 #
 # Usage, from anywhere:
 #   containers/download_image.sh                   # epidex-<version>.sif next to main.nf
-#   containers/download_image.sh --version 0.3.0
-#   containers/download_image.sh --dest /shared/images/epidex-0.3.0.sif
+#   containers/download_image.sh --version 0.3.1
+#   containers/download_image.sh --dest /shared/images/epidex-0.3.1.sif
 #   containers/download_image.sh --force           # replace an existing image
 #
 # The published image is built for x86_64 Linux. On another architecture,

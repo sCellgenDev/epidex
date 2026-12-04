@@ -150,7 +150,11 @@ blacklist: no interval matched a selected contig; continuing without
 
 Writes bgzipped, tabix-indexed BED of chromatin intervals — the standard
 fragment-file format that `snapatac2`, `ArchR` and `sinto` read: one line per
-fragment, `chrom start end barcode count`.
+fragment, `chrom start end barcode count`. The index is CSI by default: TBI, the older
+format, cannot hold a position past 2^29 (about 537 Mbp), and several axolotl
+chromosomes are longer. With `fragment_index = 'tbi'` a file gets a `.tbi`,
+for tools that look for one, unless it holds such a position; then it gets a
+`.csi`, and the task log says so.
 
 **Single cell and gDNA only.** A spliced cDNA pair spans its introns, which
 would make the interval describe sequence the fragment never contained.
@@ -175,7 +179,7 @@ when it starts.
 
 | Output | |
 |---|---|
-| `fragments` `***` | `<experiment>__<sample>__<epitope>__<mode>.fragments.tsv.gz` + `.tbi` (without `split_outputs`: `<experiment>__<epitope>__<mode>.fragments.tsv.gz`) → `outs/<genome>/fragments/` |
+| `fragments` `***` | `<experiment>__<sample>__<epitope>__<mode>.fragments.tsv.gz` + `.csi` (`.tbi` with `fragment_index = 'tbi'`; without `split_outputs`: `<experiment>__<epitope>__<mode>.fragments.tsv.gz`) → `outs/<genome>/fragments/` |
 | `stats` | `<name>.fragments.yaml`, collected by `COLLECT_FRAGMENT_STATS` into `<library>__gDNA__<genome>.fragments.csv` (without `split_outputs`: `<experiment>__gDNA__<genome>.fragments.csv`; counters `reads`, `fragments`, `no_fragment_length`, `no_barcode`) → `statistics/fragments/` |
 
 </div>
@@ -187,6 +191,7 @@ when it starts.
 | `params.make_fragments` | `true` | |
 | `params.split_outputs` | `true` | One file per split BAM, or one per epitope and mode with the samples combined |
 | `params.mapq_threshold` | `10` | `--min-mapping-quality` |
+| `params.fragment_index` | `csi` | `--index`: `csi` or `tbi` (`tbi` becomes `csi` past 2^29 bp) |
 | `--sort-memory` | *derived* | Half the task's memory |
 | *(resources)* | | `process_medium`, `cpus = 2`. SLURM: `cpus = 2`, `memory = 4 GB` — measured at 1.5 cores, 1.3 GB |
 

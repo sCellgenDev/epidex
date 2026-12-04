@@ -318,6 +318,7 @@ affects coverage scaling. See [parameters.md](modules/parameters.md#chromosome-s
 | Parameter | Default | |
 |---|---|---|
 | `bam_index` | `csi` | BAI cannot address contigs over 512 Mbp, which the axolotl assembly exceeds |
+| `fragment_index` | `csi` | `tbi` for tools that look for one (Signac, ArchR); a file with a position past 2^29 bp (axolotl) still gets a `.csi` |
 | `index_dir` | `null` | Where built aligner indexes are cached — see [Built indexes are cached beside the reference](#built-indexes-are-cached-beside-the-reference) |
 
 STAR's own sizing parameters (`--genomeSAindexNbases`, `--genomeChrBinNbits`,

@@ -7,7 +7,7 @@
 #
 # Usage, from anywhere:
 #   containers/build_image.sh                    # epidex-<manifest version>.sif
-#   containers/build_image.sh --version 0.3.0-dev
+#   containers/build_image.sh --version 0.3.1-dev
 #
 # Build on the machine that will run the pipeline: Apptainer builds natively
 # for its own architecture, and an aarch64 image (a Mac's) cannot run on an

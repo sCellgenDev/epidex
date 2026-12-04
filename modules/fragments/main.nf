@@ -6,8 +6,8 @@ process FRAGMENTS {
     tuple val(meta), path(bams), path(indexes)
 
     output:
-    tuple val(meta), path("*.fragments.tsv.gz"), path("*.fragments.tsv.gz.tbi"), emit: fragments
-    tuple val(meta), path("*.fragments.yaml"),                                   emit: stats
+    tuple val(meta), path("*.fragments.tsv.gz"), path("*.fragments.tsv.gz.{csi,tbi}"), emit: fragments
+    tuple val(meta), path("*.fragments.yaml"),                                         emit: stats
 
     script:
     // The cell barcode comes from SP and CB, joined the same way every matrix
@@ -21,6 +21,9 @@ process FRAGMENTS {
     // one per genome, epitope and ligation mode, <experiment>__<epitope>__<mode>,
     // every sample's BAM of that epitope combined -- the barcode carries the
     // sample, so combining loses nothing.
+    //
+    // The index is params.fragment_index: csi, or tbi, which epidex-fragments
+    // turns into csi for a file with a position TBI cannot hold (past 2^29).
     def name = meta.name
     """
     epidex-fragments \\
@@ -29,6 +32,7 @@ process FRAGMENTS {
         --min-mapping-quality ${params.mapq_threshold} \\
         --threads ${task.cpus} \\
         --sort-memory ${Math.max(1, (task.memory.toGiga() / 2) as int)}G \\
+        --index ${params.fragment_index} \\
         --statistics ${name}.fragments.yaml
     """
 }

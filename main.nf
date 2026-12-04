@@ -124,6 +124,9 @@ workflow {
     if (!(params.bam_index in ['csi', 'bai'])) {
         error "--bam_index must be one of: csi, bai (got '${params.bam_index}')"
     }
+    if (!(params.fragment_index in ['csi', 'tbi'])) {
+        error "--fragment_index must be one of: csi, tbi (got '${params.fragment_index}')"
+    }
     def normalizations = ['RPGC', 'CPM', 'BPM', 'RPKM', 'None']
     if (!(params.bigwig_normalization in normalizations)) {
         error "--bigwig_normalization must be one of: ${normalizations.join(', ')} (got '${params.bigwig_normalization}')"

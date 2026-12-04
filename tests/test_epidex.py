@@ -3999,6 +3999,45 @@ def test_fragments_from_several_bams_are_one_sorted_file(tmp_path: Path):
     assert stats["fragments"] == 2 and stats["reads"] == 2
 
 
+def _one_fragment_bam(path: Path, start: int, length: int = 1 << 30) -> str:
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": length}]}
+    with pysam.AlignmentFile(str(path), "wb", header=header) as out:
+        read = pysam.AlignedSegment(out.header)
+        read.query_name, read.reference_id, read.reference_start = "r", 0, start
+        read.cigarstring, read.mapping_quality = "50M", 60
+        read.query_sequence, read.query_qualities = "A" * 50, [30] * 50
+        for tag, value in (("fL", 200), ("CB", "A|c1"), ("OK", 1), ("cM", 1)):
+            read.set_tag(tag, value, value_type="i" if isinstance(value, int) else "Z")
+        out.write(read)
+    return str(path)
+
+
+def test_fragment_index_is_csi_by_default_and_tbi_on_request(tmp_path: Path):
+    from epidex.fragments import write_fragments
+    bam = _one_fragment_bam(tmp_path / "a.bam", 1000)
+    out = tmp_path / "x.fragments.tsv.gz"
+    write_fragments(bam, out)
+    assert sorted(p.name for p in tmp_path.glob("x.fragments.tsv.gz.*")) == ["x.fragments.tsv.gz.csi"]
+    write_fragments(bam, out, index="tbi")       # a rerun leaves one index, not two
+    assert sorted(p.name for p in tmp_path.glob("x.fragments.tsv.gz.*")) == ["x.fragments.tsv.gz.tbi"]
+    with pysam.TabixFile(str(out), index=str(out) + ".tbi") as tbx:
+        assert len(list(tbx.fetch("chr1", 900, 1100))) == 1
+    with pytest.raises(ValueError, match="csi, tbi"):
+        write_fragments(bam, out, index="bai")
+
+
+def test_tbi_becomes_csi_past_what_tbi_can_hold(tmp_path: Path, capsys):
+    """An axolotl chromosome: a position past 2^29 cannot go in a TBI index."""
+    from epidex.fragments import TBI_MAX_END, write_fragments
+    bam = _one_fragment_bam(tmp_path / "a.bam", TBI_MAX_END + 1000)
+    out = tmp_path / "x.fragments.tsv.gz"
+    write_fragments(bam, out, index="tbi")
+    assert sorted(p.name for p in tmp_path.glob("x.fragments.tsv.gz.*")) == ["x.fragments.tsv.gz.csi"]
+    assert "writing a CSI index instead" in capsys.readouterr().err
+    with pysam.TabixFile(str(out), index=str(out) + ".csi") as tbx:
+        assert len(list(tbx.fetch("chr1", TBI_MAX_END, TBI_MAX_END + 2000))) == 1
+
+
 def test_per_sample_and_epitope_looms(tmp_path: Path):
     """split_outputs: one loom per sample AND epitope, a single layer each."""
     from epidex.merged_loom import _epitope_loom, build_per_sample

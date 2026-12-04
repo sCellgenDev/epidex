@@ -481,10 +481,17 @@ override, for references whose directory has none or whose file is named
 unusually. A path applies to every genome, a map to those named. A genome
 with neither is processed without one, and the run log says so.
 
-### BAM indexing
+### BAM and fragment indexes
 
 **`bam_index`** (`csi` | `bai`) — CSI handles contigs over 512 Mbp, which the
 axolotl assembly has; BAI cannot address them.
+
+**`fragment_index`** (`csi` | `tbi`) — the index written beside each fragment
+file. CSI, the default, handles any contig length. Choose `tbi` for tools that
+look for a `.tbi` (Signac, ArchR), on genomes whose chromosomes are all under
+2^29 bp (about 537 Mbp; human and mouse are). A fragment file with a position
+past that, on the axolotl assembly for example, gets a `.csi` even then: TBI
+cannot hold it.
 
 ### References given as paths rather than names
 

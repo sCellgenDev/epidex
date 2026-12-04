@@ -1,6 +1,6 @@
 # Third-party licences
 
-The epidex repository contains only the pipeline's own code and does not bundle third-party code. The container image built from `containers/epidex.def` does: it installs the software listed here. This file inventories the image `epidex-0.3.0.sif`, generated from the image itself (`dpkg-query`, Python package metadata, R `installed.packages()`).
+The epidex repository contains only the pipeline's own code and does not bundle third-party code. The container image built from `containers/epidex.def` does: it installs the software listed here. This file inventories the image `epidex-0.3.1.sif`, generated from the image itself (`dpkg-query`, Python package metadata, R `installed.packages()`).
 
 Inside the image, each Debian package's full copyright and licence text is in `/usr/share/doc/<package>/copyright`, each Python package's in its `*.dist-info/` directory under `/usr/local/lib/python3.13/site-packages/`, and each R package's in its installed directory (`DESCRIPTION`, `LICENSE`). The texts of the common licences are in `/usr/share/common-licenses/` and `/usr/share/R/share/licenses/`. This file is also copied to `/usr/share/licenses/epidex/`.
 

@@ -379,7 +379,9 @@ transcriptome — which is what MuData is for. Every barcode, as in the h5ad, wi
 `is_cell` in each modality's `obs`.
 
 **`fragments/`** — bgzipped, tabix-indexed BED of chromatin intervals, cell
-barcode from `CB`. With `split_outputs = true` (the default), one per split
+barcode from `CB`, with a `.csi` index (`.tbi` with `fragment_index = 'tbi'`,
+except where a position is past what TBI can hold, as on the axolotl
+assembly). With `split_outputs = true` (the default), one per split
 BAM, `<experiment>__<sample>__<epitope>__<mode>.fragments.tsv.gz`; with
 `false`, one per genome, epitope and ligation mode,
 `<experiment>__<epitope>__<mode>.fragments.tsv.gz`, every sample combined (the

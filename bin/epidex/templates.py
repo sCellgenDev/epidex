@@ -190,6 +190,10 @@ DPM_STANDARD_PANEL = [("DPM6D8", "H3K27me3"), ("DPM6B12", "H3K36me3"), ("DPM6C4"
                       ("DPM6E5", "H3K9me3"), ("DPM6C12", "H3K4me1"), ("DPM6B7", "H3K27ac"),
                       ("DPM6H12", "RPB1")]
 DPM_BARNYARD = DPM_STANDARD_PANEL
+#: The sCellgen template's panel: the standard pairs in target order, without
+#: RPB1 (corrected in the workbook by hand on 2026-12-03, commit e37130a).
+DPM_SCELLGEN_PANEL = sorted((pair for pair in DPM_STANDARD_PANEL if pair[1] != "RPB1"),
+                            key=lambda pair: pair[1])
 
 MIXED_COLUMNS = ["mESC-3+FrA+L", "mESC-6+FrA+L", "mESC-3+FrA", "mESC-6+FrA", "mESC-3", "mESC-6",
                     "K562-3+FrA+L", "K562-6+FrA+L", "K562-3+FrA", "K562-6+FrA", "K562-3", "K562-6"]
@@ -268,7 +272,7 @@ def examples() -> list[Example]:
 TEMPLATES = [
     Example("sc", "ChromaPlex_config_template.xlsx", kit="ChromaPlex"),
     Example("sc", "sCellgen/ChromaPlex_config_template.xlsx", kit="ChromaPlex",
-            dpm=DPM_STANDARD_PANEL),
+            dpm=DPM_SCELLGEN_PANEL),
     Example("chromaplex", "bulk_ChromaPlex_config_template.xlsx", kit="bulkMAbID"),
     Example("chromaflex", "bulk_ChromaFlex_config_template.xlsx", kit="bulkMAbID"),
 ]

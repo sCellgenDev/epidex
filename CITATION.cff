@@ -4,7 +4,7 @@ cff-version: 1.2.0
 message: "If you use epidex, please cite it as below."
 title: "epidex: processing pipeline for ChromaPlex single-cell and bulk sequencing data"
 type: software
-version: 0.3.0
+version: 0.3.1
 authors:
   - given-names: "Patrick"
     name-particle: "van"
