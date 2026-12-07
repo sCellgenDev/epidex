@@ -1237,6 +1237,36 @@ def run_option_names(pipeline_dir: Path) -> set[str]:
     return pipeline_parameter_names(pipeline_dir) | SITE_OPTIONS
 
 
+#: What may follow -resume as the run to resume: a session ID, or a run name
+#: as Nextflow prints them (thirsty_einstein). Anything else after it -- the
+#: workbook, an option -- is not its value.
+_RESUME_TARGET = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z]+_[a-z]+")
+
+
+def take_resume(tokens: list[str]) -> tuple[list[str], list[str]]:
+    """Take ``-resume`` / ``--resume`` [run] out of the launcher's own tokens.
+
+    Nextflow's options otherwise go after ``--``; this one is common enough to
+    be accepted directly. Returns (the other tokens, the Nextflow options:
+    ``['-resume']`` or ``['-resume', RUN]``, or ``[]``)."""
+    rest: list[str] = []
+    resume: list[str] = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        name, eq, value = token.partition("=")
+        if name in ("-resume", "--resume"):
+            following = tokens[i + 1] if i + 1 < len(tokens) else ""
+            if not eq and _RESUME_TARGET.fullmatch(following):
+                value = following
+                i += 1
+            resume = ["-resume", value] if value else ["-resume"]
+        else:
+            rest.append(token)
+        i += 1
+    return rest, resume
+
+
 def take_site_options(tokens: list[str]) -> tuple[dict[str, str], list[str]]:
     """Split the Site options (for the launcher) from the pipeline parameters
     (for Nextflow) among the tokens split_pipeline_params took out."""
@@ -1503,8 +1533,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="print the Nextflow command one argument per line (for the "
                         "shell wrapper) instead of running it")
     r.epilog = ("Any pipeline parameter or Site setting can be given directly (e.g. "
-                "--reference_dir DIR, --profile local); it overrides the workbook. Nextflow's own options go after -- "
-                "(e.g. -- -resume), which passes everything after it on unchanged.")
+                "--reference_dir DIR, --profile local); it overrides the workbook. -resume (or "
+                "--resume), optionally with a run name or session ID, resumes the last run. "
+                "Nextflow's other options go after --, which passes everything after it on "
+                "unchanged.")
 
     rp = sub.add_parser("report", help="render the report again from the workbook's Report sheet")
     rp.add_argument("workbook", type=Path)
@@ -1534,6 +1566,9 @@ def main(argv: list[str] | None = None) -> int:
     # unknown is still an error, so a typo is caught here and not in Nextflow.
     site_overrides: dict[str, str] = {}
     if next((a for a in argv if a in ("run", "report", "workbook")), None) == "run":
+        argv, resume = take_resume(argv)
+        if resume and "-resume" not in passthrough:
+            passthrough = resume + passthrough
         pipeline_dir = Path(_option_value(argv, "--pipeline-dir")
                             or parser.get_default("pipeline_dir"))
         argv, params = split_pipeline_params(argv, run_option_names(pipeline_dir))
@@ -1553,7 +1588,7 @@ def main(argv: list[str] | None = None) -> int:
                     hints.append(f"{token}: did you mean --{close[0]}?")
         parser.error(f"unknown option(s) {' '.join(unknown)}"
                      + (f" ({'; '.join(hints)})" if hints else "")
-                     + "; Nextflow's own options (e.g. -resume) go after --")
+                     + "; Nextflow's own options (e.g. -stub) go after --")
     args.nextflow_args = passthrough
     pipeline_dir = Path(args.pipeline_dir).resolve()
 

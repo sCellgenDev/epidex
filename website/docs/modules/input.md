@@ -22,14 +22,22 @@ submitted at all.
 
 Skipped entirely when `--config` is already a `.csv`.
 
+The folder holding the workbook is deliberately not an input. Nextflow keys a
+folder on its own modification time, which changes whenever a file in it is
+created, removed or renamed. A project folder changes at every launch from it
+(`.nextflow.log` is rotated) and when results are written or files cleaned up.
+So `-resume` would run this task again, and every task after it. Staging only
+the workbook and the FASTQ directories means `-resume` reruns it only when the
+workbook is edited or FASTQs are added, removed or renamed.
+
 <div class="io-table" markdown>
 
 | Input | |
 |---|---|
-| `library_dirs` | The **directories** holding the workbooks, staged as `libraries/*`. The whole directory and not just the `.xlsx`, because the converter resolves each modality's FASTQs relative to the workbook |
-| `workbook_names` | The filenames `--config` actually selected. Passed in rather than re-globbed, so that a staged directory holding several workbooks cannot widen what the run processes |
+| `items` `layout` | Each workbook and the FASTQ directories (`gDNA/`, `cDNA/`, `gDNA_negative_control/`) beside it, or under `--input` when that is set. Each is staged as `in/<n>/` and linked back into the layout the converter reads: the workbook beside its FASTQ directories in `libraries/<k>/`, or the `--input` directories under `data/` |
+| `workbook_names` | The filenames `--config` actually selected |
 | `tag_library` | `assets/tags/*_tags.csv`, staged as `tag_library/*`. The read layouts, barcode sequences and plate map that used to be workbook sheets |
-| `data_dir` | The `--input` directory, staged as `data/*`, or the `NO_INPUT` sentinel when it is not set (the FASTQs are then looked for beside the workbook) |
+| `has_input` | Whether `--input` was given |
 
 </div>
 

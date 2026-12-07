@@ -98,7 +98,7 @@
                "ends with the job.");
     }
     if (state.where === "foreground") {
-      out.push("Closing the terminal stops the run. Start it again with <code>-- -resume</code> " +
+      out.push("Closing the terminal stops the run. Start it again with <code>-resume</code> " +
                "added to the <code>epidex run</code> line.");
     }
     out.push(profileNote(state));

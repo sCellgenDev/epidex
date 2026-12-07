@@ -58,6 +58,15 @@ cached task whose inputs are gone runs again. The pipeline warns when the two
 are combined. For a first run on a new machine or a new kind of library, keep
 the intermediates so a failure can be inspected and resumed.
 
+Up to epidex 0.3.1, `-resume` also started again from demultiplexing whenever
+the run was launched from the workbook's folder, or a file directly in that
+folder was created, deleted or renamed in between. Update the pipeline
+(`git pull`). The first run after the update still starts over, once.
+
+To check which step broke the chain, compare the first step that ran again
+with what changed since the last run. `nextflow log` lists past runs.
+`nextflow log <run name> -f name,status,hash` shows which tasks were `CACHED`.
+
 ## Tasks are killed for memory or time
 
 Memory for the heavy steps (alignment, STAR, tile matrices, coverage, library

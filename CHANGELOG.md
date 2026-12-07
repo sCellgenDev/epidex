@@ -7,6 +7,25 @@ All notable changes to epidex are listed here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- `-resume` no longer starts again from demultiplexing when the run is
+  launched from the workbook's folder. The first step was given that whole
+  folder as input, and Nextflow keys a folder on its modification time, which
+  changes whenever a file in it is created, removed or renamed (the log
+  rotating at every launch, results, a clean-up). That step then ran again,
+  and with its new output files so did every step after it. It now gets only
+  the workbook(s) and the `gDNA/`, `cDNA/` and `gDNA_negative_control/`
+  FASTQ folders, so it reruns only when the workbook is edited or FASTQs are
+  added, removed or renamed. No new image needed. The first run with this
+  fix starts over once.
+
+### Changed
+
+- `epidex run` takes `-resume` (or `--resume`) directly, optionally followed by
+  a run name or session ID: `epidex run X.xlsx -resume`. The `--` is no longer
+  needed for it. Nextflow's other options still go after `--`.
+
 ## [0.3.1] - 2026-12-04
 
 ### Fixed

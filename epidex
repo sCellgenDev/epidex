@@ -3,7 +3,8 @@
 #
 #   epidex run EXP001_config.xlsx --input DIR --outdir DIR   check the workbook, start Nextflow
 #   epidex run EXP001_config.xlsx --dry-run       check it and print the command only
-#   epidex run EXP001_config.xlsx -- -resume      anything after -- goes to nextflow run
+#   epidex run EXP001_config.xlsx -resume         resume the last run (also --resume)
+#   epidex run EXP001_config.xlsx -- -stub        anything after -- goes to nextflow run
 #   epidex report EXP001_config.xlsx --outdir DIR render the report again from the Report sheet
 #   epidex workbook EXP001_config.xlsx            add/refresh the Site, Pipeline settings and Report sheets
 #

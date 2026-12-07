@@ -69,8 +69,9 @@ Settings are applied in this order, later ones winning:
 3. the command line
 
 Any pipeline parameter can be given on the command line, for this run only
-(`epidex run X.xlsx --mapq_threshold 20`). Nextflow's own options go after `--`,
-which passes everything after it to `nextflow run`, for example `-- -resume`.
+(`epidex run X.xlsx --mapq_threshold 20`). `-resume` (or `--resume`) resumes
+the last run. Nextflow's other options go after `--`, which passes everything
+after it to `nextflow run`.
 
 ## What the pipeline does
 

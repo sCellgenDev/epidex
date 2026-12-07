@@ -18,7 +18,8 @@ for each kind of experiment in [Examples](examples.md).
 epidex run EXP001_config.xlsx --input /data/EXP001 --outdir /data/EXP001/results
 epidex run EXP001_config.xlsx --dry-run          # check everything, start nothing
 epidex run EXP001_config.xlsx --mapq_threshold 20   # any pipeline parameter, this run only
-epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow run
+epidex run EXP001_config.xlsx -resume           # resume the last run (also --resume)
+epidex run EXP001_config.xlsx -- -stub          # after --: passed to nextflow run
 ```
 
 | Option | |
@@ -28,7 +29,8 @@ epidex run EXP001_config.xlsx -- -resume         # after --: passed to nextflow 
 | `--dry-run` | Check the workbook, the FASTQs and the genomes; print the Nextflow command; start nothing |
 | `--<parameter> VALUE` | Any [pipeline parameter](modules/parameters.md), for this run only; it overrides the workbook: `--reference_dir /refs`, `--gdna_read_mode r1`. A misspelt one is refused, with the closest name suggested |
 | `--<Site setting> VALUE` | Any Site sheet setting, for this run only: `--profile local`, `--container_engine docker`, `--slurm_queue long`, `--max_cpus 16`, `--max_memory '64 GB'`, `--max_time 2d`, `--work_dir DIR`, `--tmp_dir DIR` |
-| `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins. Nextflow's own options (one dash) go here: `-- -resume`, `-- -profile slurm,apptainer,test` |
+| `-resume` | Resume the last run from this folder: finished tasks are reused. `--resume` works too. Follow it with a run name or session ID (`-resume thirsty_einstein`) to resume an earlier one; `nextflow log` lists them |
+| `-- ...` | Everything after `--` goes to `nextflow run` unchanged, and wins. Nextflow's other options (one dash) go here: `-- -stub`, `-- -profile slurm,apptainer,test` |
 
 The launcher reads the workbook, checks it and the FASTQs it points at, makes
 sure the image is there (the first run
@@ -62,7 +64,7 @@ waits for them.
     | Follow it | `tail -f epidex_<jobid>.log` |
     | See its jobs | `squeue -u $USER` |
     | Stop it | `scancel <jobid>` of this job: Nextflow then cancels the jobs it submitted |
-    | Resume it | Submit again with `-- -resume` at the end of the `--wrap` command |
+    | Resume it | Submit again with `-resume` added to the `epidex run` command in `--wrap` |
 
     `sbatch` passes your current environment on to the job, so activate
     whatever provides `epidex`, `nextflow` and `apptainer` before submitting.
@@ -101,7 +103,7 @@ waits for them.
     ```
 
     The run lives in this terminal: closing it, or losing the connection,
-    stops the run (start it again with `-- -resume`). Fine for a test, or on
+    stops the run (start it again with `-resume`). Fine for a test, or on
     a laptop with `profile` set to `local-small`. To keep it running after you
     log out without `screen`, send it to the background with its
     output in a log:
@@ -224,7 +226,7 @@ are deleted as soon as nothing downstream needs them (`keep_intermediates`).
 ## Resuming
 
 ```bash
-epidex run EXP001_config.xlsx --outdir /data/EXP001/results -- -resume
+epidex run EXP001_config.xlsx --outdir /data/EXP001/results -resume
 ```
 
 `-resume` reuses finished tasks only when `keep_intermediates` is TRUE. By

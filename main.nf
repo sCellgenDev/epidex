@@ -173,13 +173,52 @@ workflow {
         ch_kit_record = channel.empty()
     }
     else {
+        // Only what the converter reads is staged: each workbook, and the
+        // FASTQ directories (gDNA/, cDNA/, gDNA_negative_control/) beside it
+        // or under --input. Never the folder that holds them: Nextflow keys a
+        // staged folder on its own modification time, which changes whenever
+        // anything in it is created, removed or renamed -- .nextflow.log
+        // rotating at every launch from the project folder, results/, a
+        // clean-up -- and -resume would then re-run this task and, through its
+        // new output files, every task after it. A workbook is keyed on the
+        // file itself, so an edit to it is noticed; a FASTQ directory changes
+        // only when FASTQs are added, removed or renamed.
+        def modality_dirs = ['gDNA', 'cDNA', 'gDNA_negative_control']
+        def data_root = params.input ? file(params.input, checkIfExists: true) : null
+        if (data_root && !modality_dirs.any { name -> data_root.resolve(name).isDirectory() }) {
+            error "--input ${data_root} has no ${modality_dirs.collect { name -> name + '/' }.join(' or ')} " +
+                  "directory; --input is the directory that holds them"
+        }
+        // [items, layout]: every item is staged as in/<n>/<name>; layout says
+        // which directory of the converter's view (libraries/<k>/ beside
+        // workbook k, or data/ for --input) item n is linked into.
+        ch_staged = ch_input.collect().map { workbooks ->
+            // [item, where] pairs, in staging order
+            def pairs = []
+            workbooks.eachWithIndex { workbook, k ->
+                def where = "libraries/${k + 1}".toString()
+                pairs << [workbook, where]
+                if (!data_root) {
+                    pairs += modality_dirs.collect { name -> workbook.parent.resolve(name) }
+                        .findAll { dir -> dir.isDirectory() }
+                        .collect { dir -> [dir, where] }
+                }
+            }
+            if (data_root) {
+                pairs += modality_dirs.collect { name -> data_root.resolve(name) }
+                    .findAll { dir -> dir.isDirectory() }
+                    .collect { dir -> [dir, 'data'] }
+            }
+            [pairs.collect { pair -> pair[0] },
+             pairs.withIndex().collect { pair, i -> [pair[1], i + 1] }]
+        }
         // Not a parameter: the tag library is part of the pipeline, edited in
         // place at assets/tags/ rather than pointed at from a run command.
         SAMPLESHEET_FROM_XLSX(
-            ch_input.map { workbook -> workbook.parent }.unique().collect(),
+            ch_staged,
             ch_input.map { workbook -> workbook.name }.collect(),
             channel.fromPath("${projectDir}/assets/tags/*_tags.csv", checkIfExists: true).collect(),
-            params.input ? file(params.input, checkIfExists: true) : file("${projectDir}/assets/NO_INPUT"),
+            data_root != null,
         )
         ch_csv = SAMPLESHEET_FROM_XLSX.out.csv
         // Published: they hold every DPM, TAG1, TAG2, TAG3 and LIGTAG sequence

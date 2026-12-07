@@ -3,10 +3,10 @@ process SAMPLESHEET_FROM_XLSX {
     label 'process_low'
 
     input:
-    path library_dirs, stageAs: 'libraries/*'
+    tuple path(items, stageAs: 'in/?/*'), val(layout)
     val  workbook_names
     path tag_library, stageAs: 'tag_library/*'
-    path data_dir, stageAs: 'data/*'
+    val  has_input
 
     output:
     path "samplesheet.csv",       emit: csv
@@ -15,20 +15,20 @@ process SAMPLESHEET_FROM_XLSX {
     tuple val([:]), eval("python -c 'import epidex; print(\"epidex\", epidex.__version__)'"), topic: versions
 
     script:
-    // The staged directory can hold more than one workbook, so the selected
-    // names are passed in rather than re-globbed: --config decides which
-    // workbooks a run uses, and this must not widen that.
+    // The workbooks and their FASTQ directories arrive one per in/<n>/
+    // (see main.nf for why the folders holding them are not staged). They
+    // are linked back into the layout the converter reads: each workbook
+    // beside its gDNA/ and cDNA/ in libraries/<k>/, or, with --input, those
+    // directories under data/. Configs go to adapter_configs/ so a run never
+    // writes into the user's data dir.
+    def links = layout.collect { where, n -> "mkdir -p ${where} && ln -s \"\$PWD\"/in/${n}/* ${where}/" }.join('\n    ')
     def workbooks = workbook_names.collect { name -> "libraries/*/${name}" }.join(' ')
-    // --input: the directory holding the gDNA/ and cDNA/ FASTQ directories.
-    // Without it they are found beside the workbook, as they always were.
-    def data = data_dir.name != 'NO_INPUT' ? "--data-dir ${data_dir}" : ''
-    // The workbook's directory is staged (not just the workbook) because,
-    // without --input, the converter finds each modality's FASTQs beside it. Configs
-    // go to adapter_configs/ so a run never writes into the user's data dir.
+    def data = has_input ? '--data-dir data' : ''
     //
     // tag_library holds the read layouts, tag sequences and plate map. A
     // workbook that carries those sheets itself overrides it.
     """
+    ${links}
     mkdir -p adapter_configs
     epidex-samplesheet ${workbooks} \\
         --out samplesheet.csv \\

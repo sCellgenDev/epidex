@@ -123,7 +123,33 @@ def test_run_options(monkeypatch, tmp_path):
                           "--dry-run", "--", "-resume"]) == 0
     assert seen == {"input": "/in", "outdir": "/out"}
     with pytest.raises(SystemExit):
-        launcher.main(["run", "wb.xlsx", "-resume"])
+        launcher.main(["run", "wb.xlsx", "-stub"])
+
+
+def test_resume_is_accepted_without_the_separator():
+    take = launcher.take_resume
+    assert take(["run", "wb.xlsx", "-resume"]) == (["run", "wb.xlsx"], ["-resume"])
+    assert take(["run", "--resume", "wb.xlsx"]) == (["run", "wb.xlsx"], ["-resume"])
+    assert take(["run", "wb.xlsx", "--resume", "thirsty_einstein"]) == (
+        ["run", "wb.xlsx"], ["-resume", "thirsty_einstein"])
+    session = "4dc5d4a6-b0a2-4f53-8a5e-1c7b5a3e1f00"
+    assert take(["run", "wb.xlsx", f"-resume={session}"]) == (["run", "wb.xlsx"], ["-resume", session])
+    # what follows is an option or the workbook, not the run to resume
+    assert take(["run", "-resume", "--outdir", "/o", "wb.xlsx"]) == (
+        ["run", "--outdir", "/o", "wb.xlsx"], ["-resume"])
+
+
+def test_resume_reaches_nextflow_once(monkeypatch, tmp_path, capsys):
+    def fake_prepare(workbook, pipeline_dir, input_dir=None, outdir=None, site_overrides=None):
+        return launcher.Launch(params={"outdir": str(tmp_path), "fasta": "/genome.fa"},
+                               profile="apptainer", work_dir=None, notes=[])
+
+    monkeypatch.setattr(launcher, "prepare", fake_prepare)
+    for argv in (["run", "wb.xlsx", "--resume", "--dry-run"],
+                 ["run", "wb.xlsx", "-resume", "--dry-run", "--", "-resume"]):
+        assert launcher.main(argv) == 0
+        command = capsys.readouterr().err.strip().splitlines()[-1].split()
+        assert command[0] == "nextflow" and command.count("-resume") == 1, command
 
 
 def test_examples_parse():
@@ -323,7 +349,7 @@ def test_pipeline_params_without_separator(monkeypatch, tmp_path, capsys):
         launcher.main(["run", "wb.xlsx", "--refrence_dir", "/x"])
     assert "did you mean --reference_dir?" in capsys.readouterr().err
     with pytest.raises(SystemExit):
-        launcher.main(["run", "wb.xlsx", "-resume"])
+        launcher.main(["run", "wb.xlsx", "-stub"])
 
 
 def test_check_references_gff(tmp_path):

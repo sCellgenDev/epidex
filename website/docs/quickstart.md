@@ -92,11 +92,11 @@ FASTQs are read from the workbook's directory. Both are printed as a `NOTE`.
 Nextflow's work directory is created beside the results, as
 `<parent of outdir>/work`.
 
-If the run stops, fix the cause and resume it: anything after `--` goes to
-Nextflow.
+If the run stops, fix the cause and resume it: run the same command again with
+`-resume` added (`--resume` works too).
 
 ```bash
-epidex run <experiment>_config.xlsx <other parameters> -- -resume
+epidex run <experiment>_config.xlsx <other parameters> -resume
 ```
 
 `-resume` only skips finished steps when `keep_intermediates` was set to TRUE.
