@@ -7,6 +7,13 @@ All notable changes to epidex are listed here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- The report's single-cell matrices failed with "TabixFile: file(s) do not
+  exist: ...fragments.tsv.gz.tbi" on results of 0.3.1 and later, whose
+  fragment files have a `.csi` index. The report now uses whichever index is
+  there, `.csi` or `.tbi`. No new image needed; re-render with `epidex report`.
+
 ## [0.3.2] - 2026-12-07
 
 ### Fixed

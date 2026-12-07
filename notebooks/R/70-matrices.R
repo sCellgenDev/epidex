@@ -18,8 +18,21 @@ read_fragments_region <- function(path, region, cells = NULL) {
          read_fragments_region_uncached(path, region, cells))
 }
 
+#' The index beside a fragment file.
+#'
+#' `.csi` since epidex 0.3.1 (the default `fragment_index`; TBI cannot hold
+#' positions past 2^29, which axolotl chromosomes have), `.tbi` for earlier
+#' results or `fragment_index = 'tbi'`. Rsamtools looks for `.tbi` unless told.
+fragment_index <- function(path) {
+  for (ext in c("csi", "tbi")) {
+    index <- paste0(path, ".", ext)
+    if (file.exists(index)) return(index)
+  }
+  stop("no index (.csi or .tbi) beside ", path, call. = FALSE)
+}
+
 read_fragments_region_uncached <- function(path, region, cells = NULL) {
-  tbx <- Rsamtools::TabixFile(path)
+  tbx <- Rsamtools::TabixFile(path, index = fragment_index(path))
   contigs <- Rsamtools::seqnamesTabix(tbx)
   chrom <- region$chrom
   if (!chrom %in% contigs) {
