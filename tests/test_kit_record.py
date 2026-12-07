@@ -143,3 +143,16 @@ def test_mudata_keeps_each_modality_its_own_tag_library(tmp_path):
     assert mdata.mod["H3K27me3"].uns[KIT_RECORD_UNS_KEY]["tag_library"] == "gdna_tags.csv"
     assert dict(mdata.uns[KIT_RECORD_UNS_KEY]) == {
         "kit": "ChromaPlex-Tx", "tag_library": "gdna_tags.csv,cdna_tags.csv"}
+
+
+def test_package_version_is_the_pipeline_version():
+    """One version: pyproject.toml's, which the package reports and which
+    nextflow.config's manifest (and so the image name) must match."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    pyproject = re.search(r'^version\s*=\s*"([^"]+)"',
+                          (root / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+    manifest = re.search(r"^\s*version\s*=\s*'([^']+)'",
+                         (root / "nextflow.config").read_text(encoding="utf-8"), re.M).group(1)
+    assert __version__ == pyproject == manifest

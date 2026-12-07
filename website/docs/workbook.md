@@ -43,8 +43,53 @@ and `cDNA/` directories, or beside the workbook when `--input` is not given:
     ```
 
 Nothing inside a workbook is an absolute path, so a tree of libraries can be
-copied to a cluster without editing anything. Reads from several lanes or runs
-are concatenated automatically.
+copied to a cluster without editing anything. Different libraries belong in
+their own folders, each with its own workbook.
+
+### Several lanes or sequencing runs
+
+**Lanes of one sequencing run** are combined automatically. When a library
+(or, in bulk, a sample) has several FASTQ pairs whose names differ in the lane
+number alone, they are read as one library, as if the FASTQs had been
+concatenated, and `epidex run` says so:
+
+```text
+gDNA/
+├── EXP001_S1_L001_R1_001.fastq.gz
+├── EXP001_S1_L001_R2_001.fastq.gz
+├── EXP001_S1_L002_R1_001.fastq.gz      the same run, lane 2
+└── EXP001_S1_L002_R2_001.fastq.gz
+```
+
+```text
+NOTE: EXP001 gDNA: 2 FASTQ pairs (lanes of one run) are read as one library
+```
+
+Pairs whose names differ in anything else are not combined: another sequencing
+run (another flowcell or sample number), a chunked file (`_R1_002`), or an
+`Undetermined` pair left in the folder. `epidex run` stops and names them,
+rather than merging reads that may not belong to the library. A bulk sample's
+FASTQ pattern that names a lane (`S1_L001`) picks that lane only.
+
+**Separate sequencing runs of the same library**, such as a re-sequencing to
+add depth, are combined by concatenating the FASTQs before the run. Gzipped
+FASTQs can be concatenated as they are. Keep R1 with R1 and R2 with R2, in the
+same order, so the mates stay paired:
+
+```bash
+cat run1/EXP001_S1_L001_R1_001.fastq.gz run2/EXP001_S1_L001_R1_001.fastq.gz \
+    > gDNA/EXP001_merged_R1_001.fastq.gz
+cat run1/EXP001_S1_L001_R2_001.fastq.gz run2/EXP001_S1_L001_R2_001.fastq.gz \
+    > gDNA/EXP001_merged_R2_001.fastq.gz
+```
+
+Then keep only the merged pair in `gDNA/` (and do the same for `cDNA/`). In
+bulk, name the merged files so they still name their sample, or give the
+sample a FASTQ pattern that matches them. The merged FASTQs need as much space
+as the originals; delete or move the originals once the run is done.
+
+Separate *libraries* are not combined this way: run each on its own and
+combine the results afterwards.
 
 ## The configuration sheet
 
@@ -175,7 +220,8 @@ own library with its own FASTQ pair:
   underscore is allowed; the longest sample name that fits wins). A pair no
   column names stops the run, unless every sample has a `FASTQ` pattern: then
   the other pairs are left out with a note. A column with no FASTQs is skipped
-  with a note.
+  with a note. A sample with several pairs is one library when they are lanes
+  of one run ([Several lanes or sequencing runs](#several-lanes-or-sequencing-runs)).
 - In file names, characters other than letters, digits and underscores become
   a dash, and `µ` becomes `u` (`7x1µg` becomes `7x1ug`).
 

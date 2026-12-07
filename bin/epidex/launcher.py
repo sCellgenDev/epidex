@@ -1049,6 +1049,15 @@ def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
                        tag_library_dir=pipeline_dir / "assets" / "tags",
                        data_dir=params["input"])
     notes.append(f"{len(rows)} FASTQ pair(s) found and matched to the workbook")
+    # Several pairs of one library (lanes, or a re-sequencing) are one library.
+    lanes: dict[tuple[str, str], int] = {}
+    for row in rows:
+        key = (row["sample"], row["modality"])
+        lanes[key] = lanes.get(key, 0) + 1
+    for (sample, modality), count in lanes.items():
+        if count > 1:
+            notes.append(f"{sample} {modality}: {count} FASTQ pairs (lanes of one run) "
+                         f"are read as one library")
 
     # `local` is Nextflow's default executor, not a profile of its own.
     executor = site["profile"] or "slurm"

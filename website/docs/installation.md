@@ -132,7 +132,7 @@ Do something only in these cases, and before the first run:
 
     ```bash
     cd epidex/
-    containers/build_image.sh            # writes epidex-0.3.1.sif next to main.nf
+    containers/build_image.sh            # writes epidex-0.3.2.sif next to main.nf
     ```
 
     A run finds it there and downloads nothing.
@@ -191,7 +191,7 @@ them, not a guess. To add a genome, add a directory.
     be there already: `containers/download_image.sh` (or build it) first.
 
     ```bash
-    apptainer exec -B /refs epidex-0.3.1.sif env CHROMS="1 2" \
+    apptainer exec -B /refs epidex-0.3.2.sif env CHROMS="1 2" \
         FASTA_IN=/refs/Homo_sapiens.GRCh38.dna_sm.primary_assembly.fa.gz \
         GTF_IN=/refs/Homo_sapiens.GRCh38.116.gtf.gz \
         OUT_DIR=references/GRCh38_small \
@@ -217,7 +217,7 @@ epidex --help
 The image, once a run has downloaded it, you run this command, or you built it:
 
 ```bash
-apptainer exec ./epidex-0.3.1.sif epidex-demux --help > /dev/null && echo "image OK"
+apptainer exec ./epidex-0.3.2.sif epidex-demux --help > /dev/null && echo "image OK"
 ```
 
 The launcher, with one of the example workbooks and two empty placeholder

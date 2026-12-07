@@ -51,10 +51,16 @@ GENOMIC_ONLY_CATEGORIES = {"DPM", "LIGTAG"}
 
 PREAMBLE_KEYS = {"Title"}
 
+#: One row per FASTQ pair. A library sequenced on several lanes (or sequenced
+#: again) has one row per pair, all with the same experiment, sample and
+#: modality and a different ``lane``; the pipeline reads them as one library,
+#: as if the FASTQs had been concatenated. They hold the same molecules -- in
+#: single cell the same cells -- so keeping them apart would count each cell
+#: twice, under two barcodes.
 SAMPLESHEET_COLUMNS = [
     "experiment", "sample", "modality", "adapterConfig",
     "forceTranscriptomeMapper", "isSingleCell", "trim_n_dpm_suffix_bases",
-    "R1", "R2", "description", "genome", "routes", "kit", "kitVersion",
+    "R1", "R2", "lane", "description", "genome", "routes", "kit", "kitVersion",
 ]
 
 #: The kit version a tag library serves when it declares none
@@ -942,8 +948,31 @@ def match_samples(workbook: Workbook, pairs: list[tuple[Path, Path]],
 
 
 def _lane_free(name: str) -> str:
-    """An R1 file name without its lane and chunk, so a sample's lanes compare equal."""
-    return re.sub(r"_L\d{3}(?=_R1)", "", re.sub(r"_R1_\d{3}(?=\.)", "_R1", name))
+    """An R1 file name without its lane number, so a run's lanes compare equal."""
+    return re.sub(r"_L\d{3}(?=_R1)", "", name)
+
+
+def check_lanes(what: str, pairs: list[tuple[Path, Path]]) -> None:
+    """Several FASTQ pairs of one library must be lanes of one sequencing run.
+
+    They are read as one library, so they are accepted only when their file
+    names differ in the lane number alone (``_L001``, ``_L002``). Anything
+    else -- another run (another flowcell or sample number), another library
+    left in the folder -- is refused rather than merged into this one.
+    """
+    if len(pairs) < 2:
+        return
+    names = sorted(r1.name for r1, _ in pairs)
+    if len({_lane_free(name) for name in names}) == 1:
+        return
+    raise ValueError(
+        f"{what}: {len(pairs)} FASTQ pairs whose names differ in more than the lane number: "
+        f"{', '.join(names)}. Only lanes of one sequencing run (names that differ in _L001, "
+        f"_L002 ... alone) are read as one library. To combine separate sequencing runs of "
+        f"the same library, concatenate them first, R1 with R1 and R2 with R2 in the same "
+        f"order (cat run1_R1.fastq.gz run2_R1.fastq.gz > merged_R1.fastq.gz), and keep only "
+        f"the merged pair in the folder. A pair of another library belongs in its own "
+        f"folder. See 'Several lanes or sequencing runs' on the Workbook page.")
 
 
 def _match_fastq_patterns(workbook: Workbook, pairs: list[tuple[Path, Path]], directory: Path):
@@ -1139,12 +1168,15 @@ def convert(
             layout = workbook.cdna_layout if modality == "cDNA" else workbook.gdna_layout
             trim = layout.get("TRIM_N_DPM_SUFFIX_BASES") or 0
 
+            # The pairs in the directory are lanes of the one library, and
+            # must be lanes of one run.
+            check_lanes(f"{workbook.path.name}: {directory}", pairs)
             for index, (r1, r2) in enumerate(pairs):
-                sample = workbook.sample
                 rows.append(
                     {
                         "experiment": workbook.experiment,
-                        "sample": sample if len(pairs) == 1 else f"{sample}_L{index + 1}",
+                        "sample": workbook.sample,
+                        "lane": str(index + 1) if len(pairs) > 1 else "",
                         "modality": modality,
                         "adapterConfig": str(config_path.resolve()),
                         "forceTranscriptomeMapper": "true" if modality == "cDNA" else "false",
@@ -1191,8 +1223,13 @@ def _side_by_side_rows(workbook: Workbook, modality: str, directory: Path,
     lanes: dict[str, int] = {}
     for sample, *_ in matched:
         lanes[sample.name] = lanes.get(sample.name, 0) + 1
+    for name, count in lanes.items():
+        if count > 1:
+            check_lanes(f"{workbook.path.name}: sample {name!r}",
+                        [(r1, r2) for sample, _lane, r1, r2 in matched if sample.name == name])
 
     rows: list[dict] = []
+    seen: dict[str, int] = {}
     for sample, lane, r1, r2 in matched:
         if not sample.dpm_to_target:
             raise ValueError(f"{workbook.path.name}: sample {sample.name!r} has FASTQs but "
@@ -1200,10 +1237,10 @@ def _side_by_side_rows(workbook: Workbook, modality: str, directory: Path,
                              f"demultiplex")
         view = sample_workbook(workbook, sample)
         name = view.sample
-        if lanes[sample.name] > 1:
-            # Two lanes of one sample are two libraries until merged; the lane
-            # keeps their names apart.
-            name = f"{name}_{lane or len(rows) + 1}"
+        # A sample's lanes share its name: the pipeline reads them as one
+        # library. The lane column only tells them apart.
+        seen[sample.name] = seen.get(sample.name, 0) + 1
+        lane_label = (lane or str(seen[sample.name])) if lanes[sample.name] > 1 else ""
         if config_dir is not None:
             Path(config_dir).mkdir(parents=True, exist_ok=True)
             config_path = Path(config_dir) / f"{workbook.experiment}_{name}_{modality}_gdna_adapter_config.txt"
@@ -1225,6 +1262,7 @@ def _side_by_side_rows(workbook: Workbook, modality: str, directory: Path,
             "trim_n_dpm_suffix_bases": str(int(float(trim))),
             "R1": str(r1.resolve()),
             "R2": str(r2.resolve()),
+            "lane": lane_label,
             "description": workbook.description,
             "genome": route_key(joint_genome(sample.genome)) if sample.genome else "",
             "routes": route_key(joint_genome(sample.genome)) if sample.genome else "",

@@ -229,7 +229,7 @@ workflow EPIDEX {
 
     take:
     ch_genomes        // [ genome_name, fasta, gtf|[], blacklist ]
-    ch_samplesheet    // [ meta, adapter_config, [r1, r2] ]
+    ch_samplesheet    // [ meta, adapter_config, [[r1 per lane], [r2 per lane]] ]
     split_by_genome   // more than one reference: route reads before aligning
     any_gtf           // whether any reference has annotation, so cDNA can run
 
@@ -330,8 +330,11 @@ workflow EPIDEX {
     // explicitly: a fixed read count either starves the cluster on a large
     // library or floods the final merge with thousands of tiny BAMs on a small
     // one. See Sizing.chunkSize for the estimator.
+    // A library sequenced on several lanes is split as one stream, lane after
+    // lane, so its chunks are numbered as one library's (see SEQKIT_SPLIT).
     ch_reads = ch_samplesheet.map { meta, _config, reads ->
-        [ meta, reads, params.chunk_size ?: Sizing.chunkSize(reads[0].size()) ]
+        [ meta, reads[0], reads[1],
+          params.chunk_size ?: Sizing.chunkSize(reads[0].collect { fastq -> fastq.size() }.sum()) ]
     }
     SEQKIT_SPLIT(ch_reads)
 
@@ -931,7 +934,7 @@ workflow EPIDEX {
     // trimming settings stay a deliberate choice rather than being inferred.
     ch_adapter_scan = (params.adapter_scan_reads as long) > 0
         ? ADAPTER_SCAN(ch_samplesheet.map { meta, config, reads ->
-              [ meta + [ stem: "${meta.library}__${meta.modality}" ], reads[0], config ] }).yaml
+              [ meta + [ stem: "${meta.library}__${meta.modality}" ], reads[0][0], config ] }).yaml
         : channel.empty()
 
     //

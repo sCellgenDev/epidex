@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "epidex"
-version = "0.3.1"  # keep in step with manifest.version in nextflow.config
+version = "0.3.2"  # keep in step with manifest.version in nextflow.config
 description = "Python package of the epidex pipeline for ChromaPlex single-cell and bulk sequencing data"
 readme = "README.md"
 requires-python = ">=3.11"

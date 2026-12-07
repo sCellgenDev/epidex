@@ -58,8 +58,11 @@ workbook's own directory:
     └── ..._R2_001.fastq.gz
 ```
 
-Any file names ending in `_R1...fastq.gz` and `_R2...fastq.gz` work, and
-several lanes are fine. Bulk experiments have one FASTQ pair per sample,
+Any file names ending in `_R1...fastq.gz` and `_R2...fastq.gz` work. Lanes
+of one sequencing run (`_L001`, `_L002`) are read as one library. Separate
+sequencing runs of the same library are concatenated first
+([Several lanes or sequencing runs](workbook.md#several-lanes-or-sequencing-runs)).
+Bulk experiments have one FASTQ pair per sample,
 matched to the sample by name ([Bulk FASTQs](workbook.md)).
 
 ## 4. Compile the `epidex run` command

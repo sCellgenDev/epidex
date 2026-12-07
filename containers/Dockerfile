@@ -8,16 +8,16 @@
 # release, as ghcr.io/scellgendev/epidex:<version>; the docker profile uses
 # that image by itself. To build it yourself, from the repository root:
 #
-#   docker build -f containers/Dockerfile -t epidex:0.3.1 .
+#   docker build -f containers/Dockerfile -t epidex:0.3.2 .
 #
-# and pass --container_image epidex:0.3.1 (or set it on the Site sheet).
+# and pass --container_image epidex:0.3.2 (or set it on the Site sheet).
 
 FROM python:3.13-slim-trixie AS build
 COPY containers/requirements.txt containers/install_tools.sh /build/
 RUN sh /build/install_tools.sh
 
 FROM python:3.13-slim-trixie
-ARG VERSION=0.3.1
+ARG VERSION=0.3.2
 COPY --from=build /opt/tools /opt/tools
 COPY --from=build /wheels /wheels
 COPY bin/epidex /opt/epidex/bin/epidex

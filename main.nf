@@ -280,7 +280,25 @@ workflow {
         // reaches every genome. The workflow picks the genome's entry once the
         // reads have one.
         .toList()
-        .flatMap { rows ->
+        .flatMap { entries ->
+            // One entry per library. A library sequenced on several lanes (or
+            // sequenced again) comes as one row per FASTQ pair with the same
+            // experiment, sample and modality: those are the same molecules --
+            // in single cell the same cells -- so they become one library,
+            // read as if its FASTQs were concatenated. reads is then
+            // [[R1 of each lane], [R2 of each lane]], in the samplesheet's order.
+            def rows = entries
+                .groupBy { entry -> [entry[0].experiment, entry[0].sample, entry[0].modality] }
+                .collect { key, lanes ->
+                    def configs = lanes.collect { lane -> lane[1].toString() }.unique()
+                    if (configs.size() > 1) {
+                        error "Library ${key.join(' / ')} has ${lanes.size()} FASTQ pairs with " +
+                              "different adapter configs (${configs.join(', ')}); its lanes must " +
+                              "share one."
+                    }
+                    [ lanes[0][0] + [ lanes: lanes.size() ], lanes[0][1],
+                      [ lanes.collect { lane -> lane[2][0] }, lanes.collect { lane -> lane[2][1] } ] ]
+                }
             def metas = rows.collect { entry -> entry[0] }
             def libraries = metas
                 .groupBy { meta -> meta.experiment }
@@ -359,17 +377,19 @@ workflow {
     // out of params.
     ch_manifest_rows = ch_samplesheet
         .flatMap { meta, _config, reads ->
-            def files = reads instanceof List ? reads : [reads]
-            files.indexed().collect { index, file ->
-                [ sample  : "${meta.sample}",
-                  modality: "${meta.modality}",
-                  mate    : "R${index + 1}",
-                  path    : "${file}" ]
+            // reads: [[R1 of each lane], [R2 of each lane]]
+            reads.withIndex().collectMany { files, mate ->
+                files.collect { fastq ->
+                    [ sample  : "${meta.sample}",
+                      modality: "${meta.modality}",
+                      mate    : "R${mate + 1}",
+                      path    : "${fastq}" ]
+                }
             }
         }
         .collect()
         .ifEmpty([])
-        .map { rows -> rows.sort { row -> "${row.sample}${row.modality}${row.mate}" } }
+        .map { rows -> rows.sort { row -> "${row.sample}${row.modality}${row.mate}${row.path}" } }
 
     ch_manifest_json = ch_manifest_rows.map { rows ->
         groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([

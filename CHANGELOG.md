@@ -7,8 +7,28 @@ All notable changes to epidex are listed here. Versions follow
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-07
+
 ### Fixed
 
+- Lanes of one sequencing run are one library. Each FASTQ pair used to become
+  a library of its own (`<sample>_L1`, `<sample>_L2`). In single cell that failed in the tile matrices ("input file
+  name collision": both lanes wrote the same split BAM names), and it would
+  have counted every cell twice, under two barcodes. In bulk a sample's lanes
+  gave separate results. The lanes are now read one after another as one
+  stream, as if the FASTQs had been concatenated, without writing a merged
+  copy. Only pairs whose names differ in the lane number alone are combined;
+  pairs of separate runs, chunked files or another library in the folder stop
+  `epidex run` with a message. Separate sequencing runs of one library are
+  concatenated beforehand (Workbook page, "Several lanes or sequencing runs").
+  The samplesheet keeps one row per pair, with a new `lane` column, and
+  `epidex run` notes which libraries have several pairs. Needs the 0.3.2
+  image.
+- The pipeline version recorded in `kit.yml` and the software versions said
+  0.3.0 in 0.3.1 runs: the Python package had its own copy of the version.
+  It now reads the one in `pyproject.toml`.
+- The `epidex` launcher is executable again ("Permission denied" after
+  pulling the previous commit).
 - `-resume` no longer starts again from demultiplexing when the run is
   launched from the workbook's folder. The first step was given that whole
   folder as input, and Nextflow keys a folder on its modification time, which
@@ -17,8 +37,7 @@ All notable changes to epidex are listed here. Versions follow
   and with its new output files so did every step after it. It now gets only
   the workbook(s) and the `gDNA/`, `cDNA/` and `gDNA_negative_control/`
   FASTQ folders, so it reruns only when the workbook is edited or FASTQs are
-  added, removed or renamed. No new image needed. The first run with this
-  fix starts over once.
+  added, removed or renamed. The first run with this fix starts over once.
 
 ### Changed
 

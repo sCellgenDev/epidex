@@ -9,7 +9,7 @@
 #
 #   export APPTAINER_TMPDIR=/scratch/$USER/apptainer-tmp   # needs ~10 GB
 #   mkdir -p "$APPTAINER_TMPDIR"
-#   apptainer build --fakeroot epidex-0.3.1.sif containers/epidex.def
+#   apptainer build --fakeroot epidex-0.3.2.sif containers/epidex.def
 #
 # Without --fakeroot (some sites disable user namespaces) this cannot build;
 # the container documentation describes the alternatives.
@@ -75,7 +75,7 @@ Stage: final
 %labels
     org.opencontainers.image.title epidex
     org.opencontainers.image.description Single image for the epidex pipeline and its reports
-    org.opencontainers.image.version 0.3.1
+    org.opencontainers.image.version 0.3.2
     org.opencontainers.image.source https://github.com/scellgendev/epidex
     org.opencontainers.image.documentation https://scellgendev.github.io/epidex
     org.opencontainers.image.licenses MIT

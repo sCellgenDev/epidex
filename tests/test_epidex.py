@@ -3887,6 +3887,95 @@ def test_data_dir_must_hold_the_fastq_directories(tmp_path: Path):
                 tag_library_dir=library, data_dir=tmp_path / "data")
 
 
+
+def _empty_pairs(directory: Path, stems: list[str]) -> None:
+    directory.mkdir(parents=True)
+    for stem in stems:
+        for mate in ("R1", "R2"):
+            (directory / stem.replace("{mate}", mate)).write_bytes(b"")
+
+
+def test_lanes_of_a_single_cell_library_are_one_library(tmp_path: Path):
+    """Two FASTQ pairs of one plate (two lanes, or a re-sequencing) hold the
+    same cells: one library, one row per pair, the lane telling them apart.
+    As two libraries their split BAMs collided by name and each cell was
+    counted twice, under two barcodes."""
+    import csv
+    from epidex.samplesheet import convert
+    data = tmp_path / "data"
+    _empty_pairs(data / "gDNA", ["EXP001_S1_L001_{mate}_001.fastq.gz",
+                                 "EXP001_S1_L002_{mate}_001.fastq.gz"])
+    out = tmp_path / "samplesheet.csv"
+    rows = convert([str(TEMPLATES_DIR / "examples" / "ChromaPlex_one-genome_EXP001.xlsx")], out,
+                   config_dir=tmp_path / "configs", tag_library_dir=TAGS, data_dir=data)
+    assert [(r["sample"], r["lane"]) for r in rows] == [("EXP001", "1"), ("EXP001", "2")]
+    assert len({r["adapterConfig"] for r in rows}) == 1
+    assert [Path(r["R1"]).name for r in rows] == ["EXP001_S1_L001_R1_001.fastq.gz",
+                                                  "EXP001_S1_L002_R1_001.fastq.gz"]
+    with open(out) as handle:
+        assert [r["lane"] for r in csv.DictReader(handle)] == ["1", "2"]
+
+
+def test_lanes_of_a_bulk_sample_are_one_library(tmp_path: Path):
+    """A sample matched by two lanes of one run is one library. (The example's
+    patterns name lane L001, so they are widened here: a pattern that names a
+    lane picks that lane only.)"""
+    from epidex.samplesheet import _side_by_side_rows, find_fastq_pair, read_workbook
+    gdna = tmp_path / "gDNA"
+    _empty_pairs(gdna, ["BULK001_mESC-7x1ug_S1_L001_{mate}_001.fastq.gz",
+                        "BULK001_mESC-7x1ug_S1_L002_{mate}_001.fastq.gz",
+                        "BULK001_mESC-7x3ug_S2_L001_{mate}_001.fastq.gz",
+                        "BULK001_K562-7x1ug_S3_L001_{mate}_001.fastq.gz",
+                        "BULK001_K562-7x3ug_S4_L001_{mate}_001.fastq.gz"])
+    workbook = read_workbook(TEMPLATES_DIR / "examples" / "bulk_ChromaPlex_BULK001.xlsx", TAGS)
+    for sample in workbook.samples:
+        sample.fastq = sample.fastq.replace("_L001", "_")
+    rows = _side_by_side_rows(workbook, "gDNA", gdna, find_fastq_pair(gdna),
+                              tmp_path / "configs", dry_run=False)
+    by_sample = {}
+    for row in rows:
+        by_sample.setdefault(row["sample"], []).append(row)
+    assert sorted(by_sample) == ["K562-7x1ug", "K562-7x3ug", "mESC-7x1ug", "mESC-7x3ug"]
+    assert [r["lane"] for r in by_sample["mESC-7x1ug"]] == ["L001", "L002"]
+    assert by_sample["K562-7x1ug"][0]["lane"] == ""
+    assert len({r["adapterConfig"] for r in by_sample["mESC-7x1ug"]}) == 1
+
+
+def test_pairs_of_separate_runs_are_refused_not_merged(tmp_path: Path):
+    """Only lanes of one run are one library. Pairs from another run (another
+    flowcell or sample number) or another library in the folder stop the run
+    with the way out -- concatenate first -- rather than being merged."""
+    from epidex.samplesheet import check_lanes, convert
+    lanes = [(Path(f"X_FC1_S1_L00{n}_R1_001.fastq.gz"), Path(f"X_FC1_S1_L00{n}_R2_001.fastq.gz"))
+             for n in (1, 2)]
+    check_lanes("x", lanes)
+    for other in ("X_FC2_S1_L001_R1_001.fastq.gz",      # another run
+                  "X_FC1_S1_L001_R1_002.fastq.gz",      # a chunk, not a lane
+                  "Undetermined_S0_L003_R1_001.fastq.gz"):
+        with pytest.raises(ValueError, match="differ in more than the lane number"):
+            check_lanes("x", lanes[:1] + [(Path(other), Path(other.replace("_R1", "_R2")))])
+
+    data = tmp_path / "data"
+    _empty_pairs(data / "gDNA", ["EXP001_FC1_S1_L001_{mate}_001.fastq.gz",
+                                 "EXP001_FC2_S1_L001_{mate}_001.fastq.gz"])
+    with pytest.raises(ValueError, match="concatenate them first"):
+        convert([str(TEMPLATES_DIR / "examples" / "ChromaPlex_one-genome_EXP001.xlsx")],
+                tmp_path / "s.csv", config_dir=tmp_path / "c", tag_library_dir=TAGS, data_dir=data)
+
+
+def test_a_bulk_sample_named_by_two_runs_is_refused(tmp_path: Path):
+    from epidex.samplesheet import convert
+    data = tmp_path / "data"
+    _empty_pairs(data / "gDNA", ["BULK001_mESC-7x1ug_S1_L001_{mate}_001.fastq.gz",
+                                 "BULK001_mESC-7x1ug_S1_L001_{mate}_001_rerun.fastq.gz",
+                                 "BULK001_mESC-7x3ug_S2_L001_{mate}_001.fastq.gz",
+                                 "BULK001_K562-7x1ug_S3_L001_{mate}_001.fastq.gz",
+                                 "BULK001_K562-7x3ug_S4_L001_{mate}_001.fastq.gz"])
+    with pytest.raises(ValueError, match="differ in more than the lane number|different files"):
+        convert([str(TEMPLATES_DIR / "examples" / "bulk_ChromaPlex_BULK001.xlsx")],
+                tmp_path / "s.csv", config_dir=tmp_path / "c", tag_library_dir=TAGS, data_dir=data)
+
+
 # ------------------------------------------ chromosome set, split outputs --
 
 def _split_input(path: Path) -> str:
@@ -4413,6 +4502,7 @@ def _bulk_book(tmp_path: Path, rows: list[tuple]) -> Path:
 
 
 TAGS = Path(__file__).resolve().parents[1] / "assets" / "tags"
+TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "assets" / "workbooks"
 
 CHROMAPLEX_ROWS = [
     ("Experiment", "BULK001"), ("Kit", "bulkMAbID"), ("Kit version", "v1"), (None,),
