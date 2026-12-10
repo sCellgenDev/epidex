@@ -165,6 +165,10 @@ use_tag_wells(if (!is.null(tag_library)) tag_library$wells)
 # reference belongs to the mESC sample only, a genome feature set to every one.
 report_samples <- setdiff(unique(parse_output_name(run_files(run, "bigwig", genome = genome))$sample), NA)
 if (length(settings$sample_filter)) report_samples <- intersect(report_samples, settings$sample_filter)
+# One sample order everywhere: sample_order, else the workbook's (epidex
+# passes it), else the run's plate order; display names from sample_order.
+use_sample_order(settings, plate_order = if (!is.null(adapter_config)) adapter_config$samples,
+                 samples = report_samples)
 cell_types <- sample_cell_types(report_samples, settings$cell_types)
 presets <- presets_for_samples(read_reference_presets(settings$reference_presets, genome),
                                report_samples, cell_types)
@@ -329,7 +333,7 @@ if (!is.null(adapter_config)) {
   samples_here <- if (multi_library) libraries$label else
     samples_for_genome(run, genome, adapter_config)
   if (!is.null(samples_here)) {
-    overview["samples on this reference"] <- paste(samples_here, collapse = ", ")
+    overview["samples on this reference"] <- paste(sample_label(samples_here), collapse = ", ")
   }
 }
 if (!single_cell) {
@@ -376,7 +380,10 @@ if (!is.null(antibody_table)) {
                            direction = "wide")
     names(wide) <- sub("^target\\.", "", names(wide))
     wide[is.na(wide)] <- ""
-    wide[order(wide$DPM), , drop = FALSE]
+    wide <- wide[order(wide$DPM), c("DPM", sort_samples(setdiff(names(wide), "DPM"))),
+                 drop = FALSE]
+    names(wide)[-1] <- sample_label(names(wide)[-1])
+    wide
   } else antibody_table[, c("DPM", "target")]
   knitr::kable(tab, row.names = FALSE)
 }
@@ -668,7 +675,7 @@ pairs_by_library <- lapply(stats::setNames(libraries$library, libraries$label), 
 })
 pairs_by_library <- pairs_by_library[!vapply(pairs_by_library, function(p)
   is.null(p) || !nrow(p), logical(1))]
-pair_samples <- lapply(pairs_by_library, function(p) sort(unique(p$sample)))
+pair_samples <- lapply(pairs_by_library, function(p) sort_samples(p$sample))
 sample_tabs <- any(lengths(pair_samples) > 1)
 
 cat("\n\n## Epitope pairing", tabset_if(multi_library || sample_tabs), "\n\n", sep = "")
@@ -682,7 +689,8 @@ each_library(libraries[libraries$label %in% names(pairs_by_library), ], 3, funct
   epitopes <- pair_epitopes(pairs)
   views <- c(list(`All samples` = pairs),
              if (length(samples) > 1)
-               stats::setNames(lapply(samples, function(s) pairs[pairs$sample == s, ]), samples))
+               stats::setNames(lapply(samples, function(s) pairs[pairs$sample == s, ]),
+                               sample_label(samples)))
   # One colour scale for the library's tabs: the largest share any of them has.
   fill_max <- max(vapply(views, function(v) {
     v <- v[!v$epitope1 %in% c("None", "RNA") & !v$epitope2 %in% c("None", "RNA"), ]
@@ -853,8 +861,9 @@ show <- function(heading, plot, id) {
 show("Barcode rank", plot_cell_knee(called, title = "Barcode rank"), "barcode-rank")
 if (!is.null(called$calls) && "inflection" %in% names(called$calls)) {
   calls <- called$calls
+  calls <- calls[order(sample_rank(calls$sample)), , drop = FALSE]
   shown <- data.frame(
-    sample = calls$sample,
+    sample = sample_label(calls$sample),
     `used` = calls$method,
     `threshold` = label_exact()(round(calls$threshold)),
     `cells` = label_exact()(calls$cells),
@@ -885,7 +894,7 @@ cat("\n\n##\n\n")
 export <- called$cells[, c("sample", "cell", "unique_reads", "valid_reads",
                            "total_reads", "is_cell")]
 export$barcode <- cell_key_to_cb(export$cell, cb_experiment)
-export <- export[order(export$sample, -export$unique_reads),
+export <- export[order(sample_rank(export$sample), -export$unique_reads),
                  c("barcode", "sample", "unique_reads", "valid_reads", "total_reads", "is_cell")]
 data.table::fwrite(export, params$cells_out, sep = "\t")
 cat("Every barcode with its call is written to `", basename(params$cells_out),
@@ -1062,10 +1071,10 @@ if (!is.null(duplets)) {
 
   cat("\n\n### Barcode flow {.tabset}\n\n")
   flow_colours <- sample_palette(duplets$barcodes$sample[duplets$barcodes$is_cell])
-  for (.sample in sort(unique(duplets$barcodes$sample[duplets$barcodes$is_cell]))) {
-    cat("\n\n#### ", .sample, "\n\n", sep = "")
+  for (.sample in sort_samples(duplets$barcodes$sample[duplets$barcodes$is_cell])) {
+    cat("\n\n#### ", sample_label(.sample), "\n\n", sep = "")
     show_fig(plot_barcode_flow(duplets, .sample, colours = flow_colours,
-                               title = paste0(.sample, ": barcodes from Round 1 to Round 2 to Round 3")),
+                               title = paste0(sample_label(.sample), ": barcodes from Round 1 to Round 2 to Round 3")),
              "duplet-flow", cache = TRUE)
   }
   cat("\n\n##\n\n")
@@ -1114,6 +1123,9 @@ if (length(rna_rs)) {
 ```{r cdna-genes, eval=transcriptome, fig.height=4}
 genes_stats <- read_matrix_stats(run, "genes", genome = genome, config = adapter_config)
 if (!is.null(genes_stats)) {
+  genes_stats <- genes_stats[order(sample_rank(genes_stats$sample), genes_stats$epitope), ,
+                             drop = FALSE]
+  genes_stats$sample <- sample_label(genes_stats$sample)
   knitr::kable(genes_stats[, c("sample", "epitope", "cells", "genes", "umis")])
 }
 ```
@@ -1303,7 +1315,8 @@ for (view in ligation_views) {
                     extra = correlation_refs)
   if (nrow(bw) < 2) { cat("_Fewer than two tracks._\n\n"); next }
   # The tab names the view; the labels need not repeat it.
-  bw$label[bw$kind == "sample"] <- paste(bw$sample, bw$epitope, sep = " | ")[bw$kind == "sample"]
+  bw$label[bw$kind == "sample"] <- paste(sample_label(bw$sample), bw$epitope,
+                                         sep = " | ")[bw$kind == "sample"]
   epitope_of <- setNames(bw$epitope, bw$label)
   mat <- bigwig_matrix(setNames(bw$path, bw$label), chrom_sizes,
                        bin_size = settings$correlation_bin_size,

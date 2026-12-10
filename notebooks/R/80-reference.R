@@ -407,7 +407,7 @@ plot_frip <- function(frip_table, peaks_name, expected = NULL, reference = NULL,
   if (!nrow(d)) return(NULL)
   med <- d[, list(frip = stats::median(frip)), by = c("sample", "epitope")]
   stagger <- data.table::uniqueN(med$sample) >= 4
-  med$lane <- if (stagger) (as.integer(factor(med$sample)) + 1L) %% 2L else 0L
+  med$lane <- if (stagger) (match(med$sample, sort_samples(med$sample)) + 1L) %% 2L else 0L
   dodge <- ggplot2::position_dodge(width = 0.85)
   # Bulk: one value per sample and epitope, so a bar rather than a violin.
   bulk <- nrow(med) == nrow(d)

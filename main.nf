@@ -145,6 +145,10 @@ workflow {
                  "are both empty, so every contig is included and the whole reference is used."
     }
 
+    if (!(params.merge_groups.toString().isInteger() && (params.merge_groups as int) >= 1)) {
+        error "--merge_groups must be a whole number of 1 or more (got ${params.merge_groups})"
+    }
+
     if (!(params.adapter_scan_reads.toString().isLong() && (params.adapter_scan_reads as long) >= 0)) {
         error "--adapter_scan_reads must be a number of reads, 0 to skip the scan (got ${params.adapter_scan_reads})"
     }

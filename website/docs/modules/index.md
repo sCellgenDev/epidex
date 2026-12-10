@@ -37,7 +37,7 @@ table can be scanned for a name without reading it.
 | [Reference preparation](reference.md) | `BGZIP_FASTA` `RESTRICT_FASTA` `MINIMAP2_INDEX` `STAR_GENOMEGENERATE` `CUT_SITE_INDEX` `DIGEST_HISTOGRAM` `CHROMOSOME_SET` `HYBRID_REFERENCE` `MAPPABILITY` `MAPPABILITY_TRACK` |
 | [Read processing](reads.md) | `SEQKIT_SPLIT` `DEMUX` `SPLIT_BY_GENOME` `CUTADAPT` `LIBRARY_DEPTH` |
 | [Alignment](alignment.md) | `MINIMAP2_ALIGN` `STAR_ALIGN` `RESCUE_CIS` `SPLIT_BY_SPECIES` `BARNYARD_CALL` |
-| [Tagging and merging](tagging.md) | `MEASURE_CLIP` `TAG_CHUNK` `SAMTOOLS_MERGE` `DEDUP_READS` |
+| [Tagging and merging](tagging.md) | `MEASURE_CLIP` `TAG_CHUNK` `SAMTOOLS_MERGE_GROUP` `SAMTOOLS_MERGE_CONCAT` `DEDUP_READS` |
 | [Splitting and matrices](matrices.md) | `SPLIT_BY_EPITOPE` `CELL_WHITELIST` `TILES` `GENE_MATRIX` `MUDATA` `LOOM_EPITOPES` `LOOM_RNA` `LOOM_EPITOPES_PER_SAMPLE` `LOOM_RNA_PER_SAMPLE` |
 | [Tracks and fragments](tracks.md) | `BAM_COVERAGE` `FRAGMENTS` `FRAGMENT_STORE` |
 | [Statistics and bookkeeping](statistics.md) | `READSTATS` `LIBRARY_PROFILE` `MERGE_STATS` `COLLECT_STATS` `COLLECT_VERSIONS` `RUN_MANIFEST` `REPORT_PREP` |

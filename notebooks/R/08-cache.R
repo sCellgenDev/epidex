@@ -168,6 +168,7 @@ show_fig_cached <- function(call, env, id) {
     if (is.null(p)) return(invisible())
     caption <- ""
     if (inherits(p, "ggplot")) {
+      p <- order_samples_in_plot(p)
       caption <- plot_caption(p)
       p <- drop_caption(p)
       p <- apply_figure_format(p, id)

@@ -112,7 +112,7 @@ Measured: 2m 31s for two genomes, paid once rather than every run.
 !!! note "No version output"
 
     `storeDir` accepts only `val` and `path` outputs, so there is no
-    `eval()` version channel here. `SAMTOOLS_MERGE` reports the samtools
+    `eval()` version channel here. `SAMTOOLS_MERGE_CONCAT` reports the samtools
     version, and it always runs.
 
 ---

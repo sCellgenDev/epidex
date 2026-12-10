@@ -7,7 +7,10 @@ process TAG_CHUNK {
     path  gtf
 
     output:
-    tuple val(meta), path("${meta.id}.tags.bam"),                emit: bam
+    // The index is built by the sort as it writes, at almost no cost, and is
+    // what lets each merge group read only its own contigs (SAMTOOLS_MERGE_GROUP).
+    // Always CSI: BAI cannot address contigs over 512 Mbp.
+    tuple val(meta), path("${meta.id}.tags.bam"), path("${meta.id}.tags.bam.csi"), emit: bam
     tuple val(meta), path("${meta.id}.fragment_lengths.yaml"),   emit: fragment_lengths
     tuple val(meta), eval("python -c 'import pysam; print(\"pysam\", pysam.__version__)'"), topic: versions
 
@@ -76,7 +79,7 @@ process TAG_CHUNK {
             --max-fragment-length ${params.max_fragment_length} \\
             --read-mode ${mode} \\
             --fragment-lengths ${meta.id}.fragment_lengths.yaml \\
-      | samtools sort -@ ${task.cpus} -o ${meta.id}.tags.bam -
+      | samtools sort -@ ${task.cpus} --write-index -o ${meta.id}.tags.bam##idx##${meta.id}.tags.bam.csi -
 
     rm -f ${meta.id}.tags.unsorted.bam
     """

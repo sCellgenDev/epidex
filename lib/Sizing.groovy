@@ -525,6 +525,52 @@ class Sizing {
         return gigabytes(2.0d + indexGb * 1.2d, 8, 256)
     }
 
+    // -- merge time limits ------------------------------------------------
+
+    /**
+     * The longest any one attempt is given: the 12-hour partition the Slurm
+     * profile is sized for (conf/slurm.config).
+     */
+    static final double MAX_TASK_HOURS = 12.0d
+
+    /**
+     * Bytes per second assumed for one merge group, reading its share of the
+     * chunks and writing its piece. 2 MB/s is about what the slower cluster
+     * gave a single whole-library merge (2.4 MB/s over 98 chunks); the faster
+     * one measured ~20 MB/s per group with 16 running at once.
+     */
+    static final double MERGE_GROUP_BYTES_PER_SECOND = 2.0e6d
+
+    /**
+     * Bytes per second assumed for joining the groups and indexing the
+     * result, one sequential pass each. 255 MB/s measured for both passes
+     * together over 127 GB; 20 MB/s leaves room for slower storage.
+     */
+    static final double MERGE_CONCAT_BYTES_PER_SECOND = 2.0e7d
+
+    /**
+     * Time limit for one merge group. Its share is taken as twice the even
+     * split, because contigs are indivisible: on GRCh38 with 16 groups the
+     * largest held 8.6% of the reads against an even 6.25%.
+     */
+    static nextflow.util.Duration mergeGroupTime(Object bams, int groups, int attempt) {
+        double total = totalSize(bams)
+        double share = Math.min(total, total * 2.0d / Math.max(1, groups))
+        return hours(share / MERGE_GROUP_BYTES_PER_SECOND / 3600.0d, 1.0d, attempt)
+    }
+
+    /** Time limit for joining the groups and indexing: two passes over them. */
+    static nextflow.util.Duration mergeConcatTime(Object pieces, int attempt) {
+        double passes = 2.0d * totalSize(pieces)
+        return hours(passes / MERGE_CONCAT_BYTES_PER_SECOND / 3600.0d, 1.0d, attempt)
+    }
+
+    /** At least `floor` hours, scaled by the attempt, at most MAX_TASK_HOURS. */
+    private static nextflow.util.Duration hours(double estimate, double floor, int attempt) {
+        double value = Math.min(MAX_TASK_HOURS, Math.max(floor, estimate) * Math.max(1, attempt))
+        return new nextflow.util.Duration((long) Math.ceil(value * 3600.0d) * 1000L)
+    }
+
     // -- plumbing ---------------------------------------------------------
 
     private static long fileSize(Object path) {

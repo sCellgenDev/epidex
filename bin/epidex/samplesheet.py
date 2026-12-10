@@ -755,6 +755,26 @@ def genome_routes(workbook: Workbook) -> list[str]:
                    if attribute == "GENOME"})
 
 
+def sample_order(workbook: Workbook) -> list[str]:
+    """The samples in the order the workbook lists them, named as the outputs
+    name them: a side-by-side workbook's sample columns left to right; a
+    plate's samples by their first well, A1, A2, ..., A12, B1 (a barnyard
+    well's samples in the order written). The report's default sample order."""
+    if workbook.samples:
+        names = [sample.name for sample in workbook.samples]
+    elif workbook.well_to_sample:
+        names = [part for _well, value in sorted(workbook.well_to_sample.items(), key=_well_key)
+                 for part in split_multi(value)]
+    else:
+        return [workbook.sample]
+    order: list[str] = []
+    for name in names:
+        safe = sanitize_name(name, "Sample")
+        if safe not in order:
+            order.append(safe)
+    return order
+
+
 def _well_key(item: tuple[str, str]) -> tuple[str, int]:
     well = item[0]
     return well[0], int(well[1:])

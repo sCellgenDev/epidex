@@ -7,6 +7,39 @@ All notable changes to epidex are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- `epidex report` takes the Report sheet's settings on the command line
+  (`epidex report X.xlsx --gtf PATH --reference_presets CSV`), for that render
+  only; the workbook is not changed.
+- `epidex workbook --set` fills in Report sheet settings too. A name on two
+  sheets (`gtf`, `bin_size`) needs the sheet: `--set report.gtf=PATH`.
+- The report lists samples in the workbook's order (a plate's samples from
+  well A1 on, a side-by-side workbook's columns left to right) instead of
+  alphabetically, in every figure, legend, tab and table; sample colours follow
+  that order. The Report sheet's new `sample_order` sets another order and can
+  give samples display names (`SampleB=cells B, SampleA`) without renaming
+  anything or rerunning the pipeline.
+
+### Changed
+
+- `epidex workbook --set` checks each value before writing: an unknown name or
+  an invalid choice is an error. An unknown name used to be ignored without a
+  word.
+- `epidex report` and `epidex workbook` refuse arguments after `--`, which
+  only `epidex run` passes on (to Nextflow).
+- The chunks are merged in parallel, one group of whole contigs per task
+  (`SAMTOOLS_MERGE_GROUP`, 16 by default, set with the new `merge_groups`), and
+  then joined and indexed (`SAMTOOLS_MERGE_CONCAT`). The merged BAM is the same
+  read for read. On a 98-chunk library (188 GB) the merge went from 55.5 to
+  18.5 minutes. On a cluster with slow storage the single merge had timed out
+  at 4, 8 and 12 hours.
+- `TAG_CHUNK` writes a CSI index beside each chunk BAM, made by the sort as it
+  writes. The merge groups use it to read only their own contigs.
+- The merge's time limits follow the size of the chunks instead of a fixed
+  4 hours that doubled on each retry, so a large library gets enough time on
+  its first attempt (at most 12 hours per attempt).
+
 ### Fixed
 
 - The report's single-cell matrices failed with "TabixFile: file(s) do not

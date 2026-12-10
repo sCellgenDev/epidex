@@ -105,7 +105,7 @@ samtools fixmate -m -u tags.unsorted.bam - \
 
 | Output | |
 |---|---|
-| `bam` | `<id>.tags.bam` — coordinate-sorted |
+| `bam` | `<id>.tags.bam` — coordinate-sorted, with its CSI index `<id>.tags.bam.csi`, written by the sort as it goes; the merge groups read through it |
 | `fragment_lengths` | `<id>.fragment_lengths.yaml` — a per-chunk histogram, summed in `DEDUP_READS` |
 | `versions` | `pysam` version |
 
@@ -180,21 +180,77 @@ motif position rather than a contig's worth. Scanning 3.1 Gbp of FASTA is 1m 5s
 
 ---
 
-## SAMTOOLS_MERGE
+## SAMTOOLS_MERGE_GROUP
 
-`modules/samtools_merge/main.nf` · `samtools merge`, `samtools index`
+`modules/samtools_merge/main.nf` · `samtools idxstats`, `samtools merge -L`
 
-A k-way merge of one library's coordinate-sorted chunks for one genome,
-grouped by `(sample, library, modality, experiment, genome, single_cell)`. The
-group is released as soon as it holds every chunk the library delivers to that
-genome, whatever the other genomes are still doing.
+One library's coordinate-sorted chunks for one genome, merged one group of
+whole contigs at a time: `params.merge_groups` tasks (16 by default), plus one
+for the reads with no position. Grouped by `(sample, library, modality,
+experiment, genome, single_cell)`. The group is released as soon as it holds
+every chunk the library delivers to that genome, whatever the other genomes
+are still doing.
+
+Every task reads the chunk indexes (`samtools idxstats`, which reads the index
+only) and works out the same partition, then keeps its own group:
+
+- **Contiguous in header order**, so the joined groups are coordinate-sorted
+  without a sort.
+- **Whole contigs**, because a region query returns every read overlapping it,
+  so a boundary inside a contig would put the reads across it in two groups.
+- **As even in reads as the contigs allow.** The smallest possible largest
+  group is found by bisection. On GRCh38 with 16 groups, chr1 alone is the
+  largest, at 8.6% of the reads.
+
+The `unplaced` task extracts each chunk's reads with no position
+(`samtools view <chunk> '*'`; `merge -R` does not take `*`) and concatenates
+them in list order, which is the order a merge gives them. A group left with
+no contigs, when there are fewer contigs than groups, is a header-only BAM.
 
 <div class="io-table" markdown>
 
 | Input | |
 |---|---|
 | `meta` | The merged BAM's own key: `id` = `<sample>_<modality>.<genome>`, `stem` = `<library>__<modality>__<genome>` |
-| `bams` | Every `TAG_CHUNK` output for that group |
+| `bams`, `indexes` | Every `TAG_CHUNK` output for that group, with its CSI index |
+| `group` | `001` … `<merge_groups>`, or `unplaced` |
+
+</div>
+
+<div class="io-table" markdown>
+
+| Output | |
+|---|---|
+| `piece` | `<id>.group_<group>.bam` |
+
+</div>
+
+<div class="io-table" markdown>
+
+| Setting | Default | |
+|---|---|---|
+| `params.merge_groups` | `16` | Group tasks per library and genome; `conf/local-small.config` sets 4 |
+| *(resources)* | | `cpus = 2`, `memory = 2 GB` × attempt. Time from the input size: the group's share taken as twice the even split, at 2 MB/s, at least 1 h, × attempt, at most 12 h (`Sizing.mergeGroupTime`) |
+
+</div>
+
+---
+
+## SAMTOOLS_MERGE_CONCAT
+
+`modules/samtools_merge/main.nf` · `samtools cat`, `samtools index`
+
+Joins the groups in header order, then the unplaced reads, and indexes the
+result. `samtools cat` copies the compressed blocks without decoding them and
+keeps the first group's header, which is the merged one. The task fails if a
+group is missing rather than writing an incomplete BAM.
+
+<div class="io-table" markdown>
+
+| Input | |
+|---|---|
+| `meta` | As above |
+| `pieces` | Every `SAMTOOLS_MERGE_GROUP` output for it |
 
 </div>
 
@@ -212,22 +268,18 @@ genome, whatever the other genomes are still doing.
 | Setting | Default | |
 |---|---|---|
 | `params.bam_index` | `csi` | `-c` for CSI, `-b` for BAI |
-| *(resources)* | | `process_medium`, `cpus = 8`, `memory = 8.GB`. SLURM: `cpus = 6`, `memory = 2 GB` — measured at 4.3 cores and **0.09 GB** |
+| *(resources)* | | `cpus = 4` (for the index), `memory = 2 GB` × attempt. Time: two passes over the pieces at 20 MB/s, at least 1 h, × attempt, at most 12 h (`Sizing.mergeConcatTime`) |
 
 </div>
 
-!!! note "It was the original suspect, and it was not the bottleneck"
+!!! note "Why the merge is split"
 
-    Measured on a 25-chunk library: `SAMTOOLS_MERGE` **2.1 s** against
-    47.9 s for tagging (then a single `TAG_READS` task). Merge cost scales with the *number* of input BAMs, so
-    it becomes a problem only at thousands of chunks — and
-    `Sizing.chunkSize` caps that at ~32. On the full 21 GB hg38 library it is
-    10m 30s, against a tagging stage that is the larger cost.
-
-    Raising the seqkit chunk size helps here more than adding threads does.
-
-The `ls -1 *.bam | grep -v merged` guard is because the output lands in the same
-directory as the staged inputs.
+    On a 25-chunk test library the single merge took 2.1 s and was not the
+    bottleneck. At full depth it was: a PBMC library of 98 chunks (188 GB)
+    took 55.5 min as one `samtools merge`, held by its one merge loop, and on
+    a cluster with slower storage it timed out at 4, 8 and 12 h. Split into 16
+    groups it took 18.5 min here, with an identical output
+    ([performance](../dev/performance.md#merging-the-chunks)).
 
 ---
 

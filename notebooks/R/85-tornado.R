@@ -696,7 +696,7 @@ plot_tornado_summary <- function(data, stat = "tmean5", rows = "regions", title 
   sets <- data$sets[!vapply(data$values, is.null, logical(1)), , drop = FALSE]
   epitopes <- sort(unique(data$tracks$epitope))
   if (!nrow(sets) || !length(epitopes)) return(NULL)
-  samples <- sort(unique(data$tracks$label[data$tracks$kind == "sample"]))
+  samples <- sort_samples(data$tracks$label[data$tracks$kind == "sample"])
   has_ref <- any(data$tracks$kind == "reference")
   colours <- sample_palette(samples)
   if (has_ref) colours <- c(colours, `reference (rescaled)` = "grey35")
@@ -745,7 +745,7 @@ plot_tornado_summary <- function(data, stat = "tmean5", rows = "regions", title 
                                           x = d$x[1], y = d$y[1]),
                          linewidth = 0.4, lineend = "butt") +
       ggplot2::scale_colour_manual(values = colours, limits = names(colours), name = NULL,
-                                   drop = FALSE) +
+                                   labels = sample_label, drop = FALSE) +
       ggplot2::scale_linetype_manual(values = c(sample = 1, reference = 2), guide = "none") +
       ggplot2::scale_x_continuous(breaks = axis$breaks, labels = axis$labels,
                                   limits = range(axis$breaks), expand = c(0, 0)) +
@@ -805,7 +805,7 @@ plot_tornado_heatmaps <- function(data, epitope, rows = "regions", title = NULL,
   if (!length(keep) || !nrow(sets)) return(NULL)
   colour <- epitope_colours(epitope)[[1]]
   is_sample <- tracks$kind[keep] == "sample"
-  labels <- ifelse(is_sample, tracks$label[keep], paste0("reference ", epitope))
+  labels <- ifelse(is_sample, sample_label(tracks$label[keep]), paste0("reference ", epitope))
 
   # Scaled, sorted and block-averaged in tornado_data (tornado_reduce).
   prepared <- lapply(seq_len(nrow(sets)), function(s) data$values[[sets$label[s]]]$heat[[epitope]])

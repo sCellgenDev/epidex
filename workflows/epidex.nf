@@ -9,7 +9,8 @@ include { RUN_MANIFEST          } from '../modules/run_manifest'
 include { TAG_CHUNK             } from '../modules/tag_chunk'
 include { DEDUP_READS           } from '../modules/dedup_reads'
 include { COLLECT_VERSIONS      } from '../modules/collect_versions'
-include { SAMTOOLS_MERGE        } from '../modules/samtools_merge'
+include { SAMTOOLS_MERGE_GROUP  } from '../modules/samtools_merge'
+include { SAMTOOLS_MERGE_CONCAT } from '../modules/samtools_merge'
 include { BGZIP_FASTA           } from '../modules/prepare_genome'
 include { GFF_TO_GTF            } from '../modules/prepare_genome'
 include { MINIMAP2_INDEX        } from '../modules/prepare_genome'
@@ -738,11 +739,21 @@ workflow EPIDEX {
                   stem: "${meta.library}__${meta.modality}__${meta.genome}".toString() ] },
         { meta -> meta.chunks * (meta.feeds ?: 1) })
 
-    SAMTOOLS_MERGE(ch_to_merge)
+    // The merge runs as params.merge_groups tasks per library and genome, each
+    // over a group of whole contigs, plus one for the reads with no position;
+    // SAMTOOLS_MERGE_CONCAT joins them in header order. Every group task reads
+    // all the chunks' indexes and works out the same partition, so the number
+    // of tasks is fixed and no planning step is needed (modules/samtools_merge).
+    def merge_groups = (1..(params.merge_groups as int)).collect { k -> String.format('%03d', k) } + ['unplaced']
+    SAMTOOLS_MERGE_GROUP(ch_to_merge.combine(channel.fromList(merge_groups)))
+    ch_merge_pieces = gatherWhenComplete(
+        SAMTOOLS_MERGE_GROUP.out.piece, { meta -> meta }, { _meta -> merge_groups.size() })
+    SAMTOOLS_MERGE_CONCAT(ch_merge_pieces)
 
     // ch_to_merge groups the per-chunk BAMs under the merged BAM's own key, so
-    // the whole group goes as soon as its merge lands.
-    sweep(ch_to_merge, SAMTOOLS_MERGE.out.bam)
+    // the chunks, and then the group pieces, go as soon as the join lands.
+    sweep(ch_to_merge, SAMTOOLS_MERGE_CONCAT.out.bam)
+    sweep(ch_merge_pieces, SAMTOOLS_MERGE_CONCAT.out.bam)
 
     //
     // Duplicate ranking: the one part of tagging that needs the whole library
@@ -757,7 +768,7 @@ workflow EPIDEX {
         { meta -> "${meta.origin}.${meta.genome}".toString() },
         { meta -> meta.chunks * (meta.feeds ?: 1) })
 
-    ch_dedup_in = SAMTOOLS_MERGE.out.bam
+    ch_dedup_in = SAMTOOLS_MERGE_CONCAT.out.bam
         .map { meta, bam, index -> [meta.id, meta, bam, index] }
         .join(ch_fragment_length_parts)
         // The adapter configuration decides whether the library is
@@ -777,7 +788,7 @@ workflow EPIDEX {
     DEDUP_READS(ch_dedup_in)
 
     // The merged BAM is an intermediate: what is published is the tagged one.
-    sweep(SAMTOOLS_MERGE.out.bam, DEDUP_READS.out.bam)
+    sweep(SAMTOOLS_MERGE_CONCAT.out.bam, DEDUP_READS.out.bam)
 
     //
     // Split the merged tagged BAM into one BAM per sample and epitope. cDNA has
@@ -1229,7 +1240,7 @@ workflow EPIDEX {
 
     emit:
     versions    = COLLECT_VERSIONS.out.yaml
-    merged_bam  = SAMTOOLS_MERGE.out.bam
+    merged_bam  = SAMTOOLS_MERGE_CONCAT.out.bam
     tagged_bam  = DEDUP_READS.out.bam
     tag_stats   = DEDUP_READS.out.stats
     fragment_lengths = DEDUP_READS.out.fragment_lengths

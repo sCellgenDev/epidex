@@ -183,6 +183,14 @@ REPORT_SETTINGS = [
             "is its name."),
     Setting("sample_filter", None, "list", [], "Samples",
             "Only these samples, comma separated. Empty: every sample."),
+    Setting("sample_order", None, "list", [], "Samples",
+            "The samples' order in the report's figures, legends and tables, first to last, "
+            "comma separated. A sample may carry a display name for the report: "
+            "SampleB=cells B, SampleA (the outputs keep their names). Samples not named "
+            "follow in the workbook's order. Empty: the workbook's order (a plate's samples "
+            "from well A1 on, a side-by-side workbook's sample columns left to right).",
+            summary="Sample order in the report, optionally with display names: "
+                    "SampleB=cells B, SampleA. Empty: the workbook's order."),
     Setting("cell_method", None, "choice", ["auto", "inflection", "gmm", "whitelist", "threshold"],
             "Cells", "How the report calls cells per sample: auto (= inflection, the steepest "
             "point of the barcode-rank curve), gmm (a three-component mixture), whitelist (the "
@@ -975,7 +983,7 @@ def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
     input and outdir: the command line's, else the Pipeline settings sheet's,
     else the workbook's directory and <input>/results (with a NOTE).
     """
-    from .samplesheet import convert, read_workbook, split_multi
+    from .samplesheet import convert, read_workbook, sample_order, split_multi
 
     workbook = workbook.resolve()
     notes: list[str] = []
@@ -1036,6 +1044,9 @@ def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
     # The workbook, the FASTQs and the genomes are checked here, before
     # anything is submitted: a typo costs seconds rather than a queue wait.
     parsed = read_workbook(workbook, pipeline_dir / "assets" / "tags")
+    # The report lists the samples as the workbook does (its sample_order setting
+    # can change that); the run itself does not record the order for bulk.
+    report["workbook_sample_order"] = sample_order(parsed)
     if run["genomes"]:
         params["genomes"] = run["genomes"]
     else:
@@ -1068,24 +1079,119 @@ def prepare(workbook: Path, pipeline_dir: Path, input_dir: str | None = None,
                   limits=limits, report=report)
 
 
-def read_report_sheet(workbook: Path, pipeline_dir: Path) -> tuple[dict, object, list[str]]:
+def read_report_sheet(workbook: Path, pipeline_dir: Path,
+                      overrides: dict[str, str] | None = None) -> tuple[dict, object, list[str]]:
     """The Report sheet: the report's settings that differ from its defaults,
     make_report (None when left at its default), and a line per change.
-    pipeline_dir always: the report reads the kit's plate map from it."""
+    pipeline_dir always: the report reads the kit's plate map from it.
+    overrides: values given on the command line (epidex report --gtf PATH),
+    as typed; they replace the sheet's, an empty one restoring the default."""
     report_raw = read_sheet_values(workbook, REPORT_SHEET)
+    overrides = overrides or {}
     report: dict = {"pipeline_dir": str(pipeline_dir)}
     make_report = None
     changed = []
     for s in report_settings(pipeline_dir):
-        value = _report_value(s, parse_value(s, report_raw.get(s.key)))
+        given = s.key in overrides
+        value = _report_value(s, parse_value(s, overrides[s.key] if given
+                                             else report_raw.get(s.key)))
+        if given:
+            value = _absolute_paths(s, value)
         if value is None or value == s.default:
             continue
         if s.key == "make_report":
             make_report = value
         else:
             report[s.key] = value
-        changed.append(f"{s.key} = {value!r}")
+        changed.append(f"{s.key} = {value!r}" + ("  (command line)" if given else ""))
     return report, make_report, changed
+
+
+#: Report settings that hold file paths, besides kind "path" (gtf may be one
+#: path per genome).
+_REPORT_PATH_MAPS = {"gtf"}
+
+
+def _absolute_paths(setting: Setting, value):
+    """A path given on the command line, made absolute against the current
+    directory: the report renders elsewhere (a Slurm job, the image), and only
+    absolute paths are bound into the container."""
+    if value is None or not (setting.kind == "path" or setting.key in _REPORT_PATH_MAPS):
+        return value
+    if isinstance(value, dict):
+        return {genome: str(Path(path).resolve()) for genome, path in value.items()}
+    return str(Path(value).resolve())
+
+
+def take_report_options(argv: list[str], pipeline_dir: Path) -> tuple[list[str], dict[str, str]]:
+    """`epidex report WORKBOOK --gtf PATH ...`: take the Report sheet's
+    settings out of argv, as {name: value as typed}. A TRUE/FALSE setting with
+    no value after it is TRUE. make_report is not one: a render is asked for."""
+    settings = {s.key: s for s in report_settings(pipeline_dir) if s.key != "make_report"}
+    rest, tokens = split_pipeline_params(argv, set(settings))
+    given: dict[str, str] = {}
+    i = 0
+    while i < len(tokens):
+        name, eq, value = tokens[i][2:].partition("=")
+        following = tokens[i + 1] if i + 1 < len(tokens) else None
+        if not eq and following is not None and not following.startswith("--"):
+            value = following
+            i += 1
+        elif not eq:
+            if settings[name].kind != "bool":
+                raise ValueError(f"--{name} needs a value, e.g. --{name} VALUE")
+            value = "TRUE"
+        given[name] = value
+        i += 1
+    return rest, given
+
+
+#: `epidex workbook --set SHEET.KEY=VALUE`: the prefix that picks a sheet, for
+#: a name that is on two (gtf, bin_size: a pipeline parameter and a report setting).
+SET_PREFIXES = {"site": SITE_SHEET, "pipeline": SETTINGS_SHEET, "report": REPORT_SHEET}
+
+
+def sort_set_values(pairs: list[str], pipeline_dir: Path) -> dict[str, dict[str, str]]:
+    """`--set KEY=VALUE` values by sheet: {'site': .., 'pipeline': .., 'report': ..}.
+    Each value is checked as its sheet would read it, so a typo or a wrong
+    choice is an error here and not at the next run. A name on two sheets
+    needs the prefix (report.gtf=PATH or pipeline.gtf=PATH)."""
+    settings = {"site": {s.key: s for s in SITE_SETTINGS},
+                "pipeline": {s.key: s for s in RUN_SETTINGS + pipeline_settings(pipeline_dir)},
+                "report": {s.key: s for s in report_settings(pipeline_dir)}}
+    out: dict[str, dict[str, str]] = {sheet: {} for sheet in settings}
+    for pair in pairs:
+        name, eq, value = pair.partition("=")
+        name = name.strip()
+        if not eq or not name:
+            raise ValueError(f"--set {pair}: expected KEY=VALUE")
+        prefix, dot, key = name.partition(".")
+        if dot and prefix in settings:
+            if key not in settings[prefix]:
+                raise ValueError(f"--set {name}: the {SET_PREFIXES[prefix]} sheet has no "
+                                 f"setting {key!r}")
+            sheets = [prefix]
+        else:
+            key = name
+            sheets = [sheet for sheet in settings if key in settings[sheet]]
+        if not sheets:
+            names = {k for keys in settings.values() for k in keys}
+            close = difflib.get_close_matches(key, names, n=1)
+            raise ValueError(f"--set {name}: no such setting"
+                             + (f" (did you mean {close[0]}?)" if close else ""))
+        if len(sheets) > 1:
+            raise ValueError(
+                f"--set {name}: {name} is on the "
+                + " and the ".join(SET_PREFIXES[sheet] for sheet in sheets)
+                + " sheets; say which: " + " or ".join(f"--set {sheet}.{name}=..."
+                                                       for sheet in sheets))
+        setting = settings[sheets[0]][key]
+        checked = parse_value(setting, value)
+        if sheets[0] == "report":
+            _report_value(setting, checked)
+        # Numbers as numbers, so that Excel shows them as such; None clears the cell.
+        out[sheets[0]][key] = checked if setting.kind in ("int", "float") else value
+    return out
 
 
 def write_report_settings(report: dict, path: Path) -> Path:
@@ -1145,8 +1251,11 @@ def _paths_in(value) -> list[str]:
 
 
 def report_command(workbook: Path, pipeline_dir: Path, outdir: str | None = None,
-                   executor: str | None = None) -> tuple[list[str], dict, list[str]]:
-    """The render command, how to run it, and notes. Writes report_settings.yml."""
+                   executor: str | None = None,
+                   overrides: dict[str, str] | None = None) -> tuple[list[str], dict, list[str]]:
+    """The render command, how to run it, and notes. Writes report_settings.yml.
+    overrides: Report settings from the command line, for this render only
+    (the workbook is not changed)."""
     workbook = workbook.resolve()
     notes: list[str] = []
     site_raw = read_sheet_values(workbook, SITE_SHEET)
@@ -1159,7 +1268,17 @@ def report_command(workbook: Path, pipeline_dir: Path, outdir: str | None = None
     if not (out / "outs").is_dir():
         raise FileNotFoundError(f"{out} has no outs/: give the run's --outdir")
 
-    report, _make_report, changed = read_report_sheet(workbook, pipeline_dir)
+    report, _make_report, changed = read_report_sheet(workbook, pipeline_dir, overrides)
+    # The samples in the workbook's order, as epidex run passes them. A workbook
+    # that no longer reads is no reason not to render: the report then takes
+    # the plate order from the run's adapter config, or sorts by name.
+    from .samplesheet import read_workbook, sample_order
+    try:
+        report["workbook_sample_order"] = sample_order(
+            read_workbook(workbook, pipeline_dir / "assets" / "tags"))
+    except Exception as err:  # the order is a nicety; never a reason not to render
+        notes.append(f"sample order not read from the workbook ({err}); the report "
+                     f"uses the run's plate order, or sorts the samples by name")
     settings_file = write_report_settings(report, out / "pipeline_info" / "report_settings.yml")
     notes.append(f"report settings written to {settings_file}")
     if changed:
@@ -1557,12 +1676,20 @@ def main(argv: list[str] | None = None) -> int:
                     help="write report_settings.yml and print the command, start nothing")
     rp.add_argument("--print-command", action="store_true",
                     help="print the host command as one shell line (for the shell wrapper)")
+    rp.epilog = ("Any Report sheet setting can be given directly (e.g. --gtf PATH, "
+                 "--reference_presets CSV, --top_cells 500); it overrides the sheet for this "
+                 "render only, the workbook is not changed. An empty value (--gtf '') is the "
+                 "report's default. To keep a value, set it on the sheet: epidex workbook "
+                 "WORKBOOK --set gtf=PATH.")
 
-    w = sub.add_parser("workbook", help="add or refresh the Site and Pipeline settings sheets")
+    w = sub.add_parser("workbook",
+                       help="add or refresh the Site, Pipeline settings and Report sheets")
     w.add_argument("workbook", type=Path)
     w.add_argument("--out", type=Path, help="write here instead of over the workbook")
     w.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
-                   help="pre-fill a setting (repeatable)")
+                   help="fill in a setting on the sheet that has it (repeatable); a name on two "
+                        "sheets needs the sheet: report.gtf=PATH, pipeline.gtf=PATH. An empty "
+                        "value clears it.")
 
     # Everything after the first `--` goes to Nextflow untouched. Split here:
     # argparse's own handling of `--` differs between Python versions.
@@ -1574,7 +1701,17 @@ def main(argv: list[str] | None = None) -> int:
     # parameter's value is never mistaken for the workbook; anything else
     # unknown is still an error, so a typo is caught here and not in Nextflow.
     site_overrides: dict[str, str] = {}
-    if next((a for a in argv if a in ("run", "report", "workbook")), None) == "run":
+    report_overrides: dict[str, str] = {}
+    command = next((a for a in argv if a in ("run", "report", "workbook")), None)
+    if command == "report":
+        # `epidex report X.xlsx --gtf PATH`: the Report sheet's settings, the same way.
+        try:
+            argv, report_overrides = take_report_options(
+                argv, Path(_option_value(argv, "--pipeline-dir")
+                           or parser.get_default("pipeline_dir")))
+        except ValueError as err:
+            parser.error(str(err))
+    if command == "run":
         argv, resume = take_resume(argv)
         if resume and "-resume" not in passthrough:
             passthrough = resume + passthrough
@@ -1589,31 +1726,40 @@ def main(argv: list[str] | None = None) -> int:
     args, unknown = parser.parse_known_args(argv)
     if unknown:
         hints = []
-        if args.command == "run":
-            names = run_option_names(Path(args.pipeline_dir))
-            for token in unknown:
-                close = difflib.get_close_matches(token.lstrip("-").split("=")[0], names, n=1)
-                if token.startswith("--") and close:
-                    hints.append(f"{token}: did you mean --{close[0]}?")
+        names = (run_option_names(Path(args.pipeline_dir)) if args.command == "run" else
+                 {s.key for s in report_settings(Path(args.pipeline_dir))} - {"make_report"}
+                 if args.command == "report" else set())
+        for token in unknown:
+            close = difflib.get_close_matches(token.lstrip("-").split("=")[0], names, n=1)
+            if token.startswith("--") and close:
+                hints.append(f"{token}: did you mean --{close[0]}?")
         parser.error(f"unknown option(s) {' '.join(unknown)}"
                      + (f" ({'; '.join(hints)})" if hints else "")
-                     + "; Nextflow's own options (e.g. -stub) go after --")
+                     + ("; Nextflow's own options (e.g. -stub) go after --"
+                        if args.command == "run" else ""))
+    if passthrough and args.command != "run":
+        parser.error(f"epidex {args.command} passes nothing to Nextflow: "
+                     f"{' '.join(['--'] + passthrough)} is not used")
     args.nextflow_args = passthrough
     pipeline_dir = Path(args.pipeline_dir).resolve()
 
     if args.command == "workbook":
-        given = dict(kv.split("=", 1) for kv in args.set)
-        site = {k: v for k, v in given.items() if k in SITE_KEYS}
-        other = {k: v for k, v in given.items() if k not in SITE_KEYS}
+        try:
+            given = sort_set_values(args.set, pipeline_dir)
+        except ValueError as err:
+            print(f"ERROR: {err}", file=sys.stderr)
+            return 1
         write_settings_sheets(args.workbook, args.out or args.workbook, pipeline_dir,
-                              site_values=site, param_values=other)
+                              site_values=given["site"], param_values=given["pipeline"],
+                              report_values=given["report"])
         print(f"wrote {args.out or args.workbook}", file=sys.stderr)
         return 0
 
     if args.command == "report":
         try:
             command, job, notes = report_command(args.workbook, pipeline_dir, args.outdir,
-                                                 "local" if args.local else None)
+                                                 "local" if args.local else None,
+                                                 report_overrides)
         except (ValueError, FileNotFoundError) as err:
             print(f"ERROR: {err}", file=sys.stderr)
             return 1

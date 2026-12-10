@@ -157,6 +157,7 @@ show_fig <- function(p, id = NULL, cache = FALSE) {
   if (is.null(p)) return(invisible())
   caption <- NULL
   if (inherits(p, "ggplot")) {
+    p <- order_samples_in_plot(p)
     caption <- plot_caption(p)
     p <- drop_caption(p)
     vector <- !isTRUE(as.logical(.figure_env$settings$rasterize_plots))
@@ -236,6 +237,7 @@ rasterise_plot <- function(p, dpi = 300, all = FALSE) {
 #' cannot attach it to a neighbouring one.
 report_table <- function(df, align = NULL, caption = NULL) {
   if (is.null(df) || !nrow(df)) return(invisible())
+  if ("sample" %in% names(df)) df$sample <- sample_label(df$sample)
   html <- knitr::kable(df, format = "html", row.names = FALSE, align = align,
                        caption = caption, table.attr = "class=\"table table-condensed report-table\"")
   cat("\n\n```{=html}\n<div class=\"report-table-wrap\">\n", html, "\n</div>\n```\n\n", sep = "")

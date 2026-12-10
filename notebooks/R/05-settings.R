@@ -15,6 +15,13 @@ MABID_DEFAULTS <- list(
   # every sample (`mESCs`), or a map {sample: type}. NULL: a sample's type is
   # its name.
   cell_types        = NULL,
+  # The samples' order in figures, legends and tables, first to last. An entry
+  # may be `name=label`: the report shows the label (files keep the name).
+  # Samples not named follow in the workbook's order. NULL: the workbook's order.
+  sample_order      = NULL,
+  # Written by epidex (run and report): the workbook's samples, in its order.
+  # NULL: the plate order of the run's adapter config, else by name.
+  workbook_sample_order = NULL,
 
   # -- appearance ----------------------------------------------------------
   theme_preset      = "report",   # report | presentation | print

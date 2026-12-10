@@ -211,6 +211,10 @@ def test_report_sheet_reaches_the_run(tmp_path):
         (tmp_path / "data" / "gDNA" / f"EXP002_S1_L001_{mate}_001.fastq.gz").write_bytes(b"")
     launch = launcher.prepare(wb, PIPELINE, str(tmp_path / "data"), str(tmp_path / "out"))
     assert launch.params["make_report"] is True
+    # the workbook's sample order goes along, for the report's default order
+    from epidex.samplesheet import read_workbook, sample_order
+    order = launch.report.pop("workbook_sample_order")
+    assert order and order == sample_order(read_workbook(wb, PIPELINE / "assets" / "tags"))
     assert launch.report == {"pipeline_dir": str(PIPELINE), "top_cells": 300}
     assert launch.params["genomes"] == "hg38,mm10"
 
@@ -260,6 +264,99 @@ def test_epidex_report_command(tmp_path):
     assert any("present, reused" in note for note in notes)
     with pytest.raises(FileNotFoundError, match="outs"):
         launcher.report_command(wb, PIPELINE, str(tmp_path / "nothing"), "local")
+
+
+def _read_settings(path: Path) -> dict:
+    import json
+    return json.loads("".join(l for l in path.read_text().splitlines(True)
+                              if not l.startswith("#")))
+
+
+def test_report_options_override_the_sheet(tmp_path, monkeypatch):
+    """epidex report X.xlsx --gtf PATH: for this render only, the workbook unchanged;
+    a relative path is made absolute, since the render runs elsewhere."""
+    src = TEMPLATES / "examples" / "ChromaPlex_mixed-genomes_EXP002.xlsx"
+    book = openpyxl.load_workbook(src)
+    for row in book["Report"].iter_rows(min_row=5):
+        if row[0].value == "top_cells":
+            row[1].value = 300
+    wb = tmp_path / "wb.xlsx"
+    book.save(wb)
+    out = tmp_path / "results"
+    (out / "outs" / "hg38").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+
+    argv = ["report", "wb.xlsx", "--gtf", "refs/genes.gtf.gz", "--reference_presets=p.csv",
+            "--top_cells", "500", "--rasterize_plots", "--local"]
+    rest, given = launcher.take_report_options(argv, PIPELINE)
+    assert rest == ["report", "wb.xlsx", "--local"]
+    assert given == {"gtf": "refs/genes.gtf.gz", "reference_presets": "p.csv",
+                     "top_cells": "500", "rasterize_plots": "TRUE"}
+    with pytest.raises(ValueError, match="--gtf needs a value"):
+        launcher.take_report_options(["report", "wb.xlsx", "--gtf"], PIPELINE)
+
+    _, _, notes = launcher.report_command(wb, PIPELINE, str(out), "local", given)
+    written = _read_settings(out / "pipeline_info" / "report_settings.yml")
+    assert written["workbook_sample_order"]           # the default order, from the workbook
+    assert written["gtf"] == str(tmp_path.resolve() / "refs" / "genes.gtf.gz")
+    assert written["reference_presets"] == str(tmp_path.resolve() / "p.csv")
+    assert written["top_cells"] == 500 and written["rasterize_plots"] is True
+    assert any("gtf = " in n and "(command line)" in n for n in notes)
+    # one per genome; an empty value is the default again (the sheet's 300 dropped)
+    launcher.report_command(wb, PIPELINE, str(out), "local",
+                            {"gtf": "hg38=/a.gtf; mm10=b.gtf", "top_cells": ""})
+    written = _read_settings(out / "pipeline_info" / "report_settings.yml")
+    assert written["gtf"] == {"hg38": "/a.gtf", "mm10": str(tmp_path.resolve() / "b.gtf")}
+    assert "top_cells" not in written
+    # the workbook itself is unchanged
+    assert launcher.read_sheet_values(wb, launcher.REPORT_SHEET).get("gtf") is None
+
+    # through main: the options reach the settings file, nothing reaches Nextflow
+    assert launcher.main(argv[:2] + ["--dry-run", "--local", "--outdir", str(out),
+                                     "--top_cells", "700"]) == 0
+    assert _read_settings(out / "pipeline_info" / "report_settings.yml")["top_cells"] == 700
+    with pytest.raises(SystemExit):
+        launcher.main(["report", "wb.xlsx", "--top_cell", "5"])
+    with pytest.raises(SystemExit):
+        launcher.main(["report", "wb.xlsx", "--", "-stub"])
+
+
+def test_workbook_set_reaches_every_sheet(tmp_path):
+    """epidex workbook --set: each value on the sheet that has it, checked first;
+    a name on two sheets (gtf) needs the sheet named."""
+    src = TEMPLATES / "examples" / "ChromaPlex_mixed-genomes_EXP002.xlsx"
+    wb = tmp_path / "wb.xlsx"
+    wb.write_bytes(src.read_bytes())
+    sort = launcher.sort_set_values
+
+    given = sort(["profile=local", "mapq_threshold=20", "report.gtf=/g.gtf.gz",
+                  "pipeline.gtf=/p.gtf.gz", "reference_presets=/p.csv", "top_cells=300"],
+                 PIPELINE)
+    assert given == {"site": {"profile": "local"},
+                     "pipeline": {"mapq_threshold": 20, "gtf": "/p.gtf.gz"},
+                     "report": {"gtf": "/g.gtf.gz", "reference_presets": "/p.csv",
+                                "top_cells": 300}}
+    with pytest.raises(ValueError, match="pipeline.gtf=... or --set report.gtf=..."):
+        sort(["gtf=/g.gtf.gz"], PIPELINE)
+    with pytest.raises(ValueError, match="did you mean top_cells"):
+        sort(["top_cell=3"], PIPELINE)
+    with pytest.raises(ValueError, match="no setting 'mapq_threshold'"):
+        sort(["report.mapq_threshold=3"], PIPELINE)
+    with pytest.raises(ValueError, match="not one of"):
+        sort(["tornado_engine=nope"], PIPELINE)
+    with pytest.raises(ValueError, match="KEY=VALUE"):
+        sort(["gtf"], PIPELINE)
+
+    assert launcher.main(["workbook", str(wb), "--set", "report.gtf=/g.gtf.gz",
+                          "--set", "top_cells=300", "--set", "mapq_threshold=20"]) == 0
+    report = launcher.read_sheet_values(wb, launcher.REPORT_SHEET)
+    assert report["gtf"] == "/g.gtf.gz" and report["top_cells"] == 300
+    pipeline = launcher.read_sheet_values(wb, launcher.SETTINGS_SHEET)
+    assert pipeline["mapq_threshold"] == 20 and pipeline.get("gtf") is None
+    # an empty value clears it again
+    assert launcher.main(["workbook", str(wb), "--set", "report.gtf="]) == 0
+    assert launcher.read_sheet_values(wb, launcher.REPORT_SHEET).get("gtf") is None
+    assert launcher.main(["workbook", str(wb), "--set", "gtf=/x"]) == 1
 
 
 def test_check_references(tmp_path):

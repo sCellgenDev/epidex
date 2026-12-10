@@ -278,7 +278,7 @@ plot_cell_knee <- function(called, title = NULL) {
       segment.size = 0.2, min.segment.length = 0.2, show.legend = FALSE) +
     ggplot2::scale_x_log10(labels = label_counts()) +
     ggplot2::scale_y_log10(labels = label_counts()) +
-    ggplot2::scale_colour_manual(values = sample_palette(d$sample), name = NULL) +
+    ggplot2::scale_colour_manual(values = sample_palette(d$sample, labelled = TRUE), name = NULL) +
     ggplot2::annotation_logticks(sides = "bl", linewidth = 0.2,
                                  short = grid::unit(1, "pt"), mid = grid::unit(2, "pt"),
                                  long = grid::unit(3, "pt")) +
@@ -305,7 +305,7 @@ plot_cell_scatter <- function(called, x = c("total_reads", "valid_reads"), title
     ggplot2::geom_point(size = theme_spec()$point_size, stroke = 0) +
     ggplot2::scale_x_log10(labels = label_counts()) +
     ggplot2::scale_y_log10(labels = label_counts()) +
-    ggplot2::scale_colour_manual(values = sample_palette(d$sample), name = NULL) +
+    ggplot2::scale_colour_manual(values = sample_palette(d$sample, labelled = TRUE), name = NULL) +
     # Background faint enough that its density does not read as cells: tens of
     # thousands of background barcodes at 0.15 drew a solid cloud.
     ggplot2::scale_alpha_manual(values = c(cell = 0.85, background = 0.04), name = NULL) +
@@ -331,7 +331,7 @@ plot_cell_counts <- function(called, title = NULL) {
     ggplot2::geom_col(width = 0.7) +
     ggplot2::geom_text(ggplot2::aes(label = label_exact()(.data$cells)), vjust = -0.4,
                        size = theme_spec()$base_size / .pt * 0.85) +
-    ggplot2::scale_fill_manual(values = sample_palette(agg$sample), guide = "none") +
+    ggplot2::scale_fill_manual(values = sample_palette(agg$sample, labelled = TRUE), guide = "none") +
     ggplot2::scale_y_continuous(expand = expand_for_labels(), labels = label_counts()) +
     ggplot2::coord_cartesian(clip = "off") +
     ggplot2::labs(x = NULL, y = "cells", subtitle = "cells called") +
@@ -342,7 +342,7 @@ plot_cell_counts <- function(called, title = NULL) {
     ggplot2::geom_col(width = 0.7) +
     ggplot2::geom_text(ggplot2::aes(label = scales::percent(.data$fraction, accuracy = 0.1)),
                        vjust = -0.4, size = theme_spec()$base_size / .pt * 0.85) +
-    ggplot2::scale_fill_manual(values = sample_palette(agg$sample), guide = "none") +
+    ggplot2::scale_fill_manual(values = sample_palette(agg$sample, labelled = TRUE), guide = "none") +
     ggplot2::scale_y_continuous(limits = c(0, 1), expand = expand_for_labels(),
                                 labels = label_pct()) +
     ggplot2::coord_cartesian(clip = "off") +
@@ -391,7 +391,7 @@ plot_cell_distribution <- function(called, metric = c("unique_reads", "valid_rea
       ggplot2::aes(y = Inf, label = if (is_fraction)
         scales::percent(.data$value, accuracy = 0.1) else label_median()(.data$value)),
       size = theme_spec()$base_size / .pt * 0.85, vjust = 1.4) +
-    ggplot2::scale_fill_manual(values = sample_palette(d$sample), guide = "none") +
+    ggplot2::scale_fill_manual(values = sample_palette(d$sample, labelled = TRUE), guide = "none") +
     ggplot2::labs(title = title, x = NULL, y = labels[[metric]],
                   caption = "white point is the median; the number above each violin is its value") +
     mabid_theme() + auto_rotate_x(d$sample)
@@ -468,7 +468,7 @@ plot_cell_epitope_distribution <- function(epitope_totals, metric = "unique_read
   # beside "2,059.5") touch even on two rows of panels: every other sample's
   # number drops a line, so each has twice the width.
   stagger <- data.table::uniqueN(d$sample) >= 4
-  med$lane <- if (stagger) (as.integer(factor(med$sample)) + 1L) %% 2L else 0L
+  med$lane <- if (stagger) (match(med$sample, sort_samples(med$sample)) + 1L) %% 2L else 0L
 
   ggplot2::ggplot(d, ggplot2::aes(x = .data$sample, y = .data[[metric]],
                                   fill = .data$epitope)) +
@@ -622,9 +622,9 @@ plot_plate_cv <- function(totals_with_wells, metric = "unique_reads",
   clipped <- sum(abs(agg$deviation) > limit)
 
   strips <- stats::setNames(
-    paste0(per_sample$sample, "  (CV ",
+    paste0(sample_label(per_sample$sample), "  (CV ",
            scales::percent(per_sample$cv, accuracy = 1), ")"),
-    per_sample$sample)
+    sample_label(per_sample$sample))
 
   ggplot2::ggplot(agg, ggplot2::aes(x = factor(.data$plate_col), y = .data$plate_row,
                                     fill = .data$deviation)) +
@@ -686,7 +686,7 @@ plot_terminal_tags <- function(readstats, metric = "unique_reads", title = NULL)
 
   ggplot2::ggplot(agg, ggplot2::aes(x = .data$barcode, y = .data$value, fill = .data$sample)) +
     ggplot2::geom_col(width = 0.75) +
-    ggplot2::scale_fill_manual(values = sample_palette(agg$sample), name = NULL) +
+    ggplot2::scale_fill_manual(values = sample_palette(agg$sample, labelled = TRUE), name = NULL) +
     ggplot2::scale_y_continuous(expand = expansion_zero(), labels = label_counts()) +
     ggplot2::scale_x_discrete(labels = stats::setNames(wells, levels(agg$barcode))) +
     ggplot2::labs(title = title, x = "Round 3 tag (plate well)", y = sub("_", " ", metric),

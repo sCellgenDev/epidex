@@ -509,8 +509,8 @@ track_table <- function(run, genome, ligation = "all", samples = NULL, epitopes 
   if (!is.null(ligation)) d <- d[d$ligation %in% ligation, , drop = FALSE]
   if (!is.null(samples))  d <- d[d$sample %in% samples, , drop = FALSE]
   if (!is.null(epitopes)) d <- d[d$epitope %in% epitopes, , drop = FALSE]
-  d <- d[order(d$epitope, d$sample, d$ligation), , drop = FALSE]
-  d$label <- paste(d$sample, d$epitope, d$ligation, sep = " | ")
+  d <- d[order(d$epitope, sample_rank(d$sample), d$ligation), , drop = FALSE]
+  d$label <- paste(sample_label(d$sample), d$epitope, d$ligation, sep = " | ")
   d$colour <- unname(epitope_colours(d$epitope)[d$epitope])
   d$group <- d$epitope
   d$kind <- "sample"

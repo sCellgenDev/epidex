@@ -935,12 +935,12 @@ samples_for_genome <- function(run, genome, config = NULL) {
   if (!is.null(config) && length(config$genomes) && length(config$samples)) {
     tags <- names(config$genomes)[config$genomes == genome]
     named <- unique(stats::na.omit(unname(config$samples[tags])))
-    if (length(named)) return(sort(named))
+    if (length(named)) return(sort_samples(named))
   }
   files <- c(run_files(run, "h5ad", genome = genome),
              run_files(run, "bigwig", genome = genome))
   if (!length(files)) return(NULL)
-  sort(unique(stats::na.omit(parse_output_name(files)$sample)))
+  sort_samples(stats::na.omit(parse_output_name(files)$sample))
 }
 
 #' Statistics the pipeline collects per library: one

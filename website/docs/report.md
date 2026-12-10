@@ -68,7 +68,11 @@ To render again from a workbook, with its Report sheet's settings:
 
 ```bash
 epidex report EXP001_config.xlsx --outdir <results>
+epidex report EXP001_config.xlsx --gtf /refs/mm10/genes.gtf.gz   # a setting for this render only
 ```
+
+A Report sheet setting given as `--<setting> VALUE` overrides the sheet for
+that render; the workbook is not changed (see [Running](running.md#epidex-report)).
 
 With the Site sheet's profile `slurm` this submits one Slurm job (sized by
 `report_cpus`, `report_memory`, `report_time`); `--local` renders on the
@@ -157,7 +161,35 @@ deepTools and samtools run from the pipeline's own container (the image named
 in the run's `params.json`, or `container_image`), so the R environment does
 not need them.
 
-## Theming
+## Sample order and names
+
+Samples appear in one order throughout the report: axes, facets, legends,
+tabs, tables, tracks and the colours (the first sample gets the first colour).
+By default that is the workbook's order: a plate's samples by their first well
+(A1, A2, ..., A12, B1, ...), a side-by-side workbook's sample columns left to
+right. `epidex run` and `epidex report` pass it on; a report rendered with
+`render.R` directly takes the plate order from the run's adapter config, and
+sorts by name when there is none.
+
+`sample_order` on the Report sheet changes it, and can give a sample a display
+name for the report. The outputs keep their names, so nothing is rerun:
+
+```bash
+epidex report EXP001_config.xlsx --sample_order "Old-Cells-Old-Ab=old cells old Ab, New-Cells-New-Ab"
+```
+
+- Entries are comma separated, first to last; `name=label` shows the label
+  instead of the name. A label cannot contain a comma or a semicolon.
+- Samples not named follow in the workbook's order; the unassigned population
+  stays last.
+- A name the run does not have is a warning in `report/render.log` and is
+  ignored; so is a label that would name two samples (or another sample's
+  name), and those samples keep their own names.
+- To keep it for later renders, put it on the sheet:
+  `epidex workbook EXP001_config.xlsx --set sample_order="..."`.
+
+Figures are drawn again after a change; tornado and matrix data are not
+recomputed.
 
 `theme_preset` selects one of `report` (default), `presentation` (larger text)
 or `print` (small, publication density). The preset drives every panel,

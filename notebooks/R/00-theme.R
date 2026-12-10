@@ -234,16 +234,135 @@ discrete_palette <- function(n) {
   grDevices::colorRampPalette(pool)(n)
 }
 
-#' Named sample colours, stable for a given set of sample names.
-sample_palette <- function(samples) {
-  samples <- sort(unique(as.character(samples)))
+#' Named sample colours, stable for a given set of sample names: in sample
+#' order (sort_samples()), the first sample the first colour. `labelled`:
+#' named by display label instead, for a ggplot scale -- show_fig() turns a
+#' plot's `sample` column into its labels (order_samples_in_plot()).
+sample_palette <- function(samples, labelled = FALSE) {
+  samples <- sort_samples(samples)
   # The unassigned population is not a sample and does not get a sample's
   # colour: grey, like every other "these are not your data" category in the
   # report.
   named <- setdiff(samples, UNASSIGNED_SAMPLE)
   out <- stats::setNames(discrete_palette(length(named)), named)
   if (UNASSIGNED_SAMPLE %in% samples) out[[UNASSIGNED_SAMPLE]] <- "grey60"
-  out[samples]
+  out <- out[samples]
+  if (labelled) names(out) <- sample_label(names(out))
+  out
+}
+
+# ---------------------------------------------------------- sample order ----
+#
+# Samples appear in one order everywhere -- axes, facets, legends, tabs,
+# tables -- and may carry a display name. The order is the workbook's
+# (workbook_sample_order, written by epidex) unless sample_order says
+# otherwise; a run rendered without epidex takes its plate order from the
+# adapter config. Kept with the theme, so a cached figure is redrawn when
+# either changes (show_fig_cached() keys on .mabid_theme_env).
+.mabid_theme_env$sample_order <- character()
+.mabid_theme_env$sample_labels <- character()
+
+#' Parse sample_order: "SampleB=cells B, SampleA", or a list of such entries.
+#' Returns list(order = names, labels = c(name = label)).
+parse_sample_order <- function(x) {
+  entries <- trimws(unlist(strsplit(as.character(unlist(x)), "[,;]")))
+  entries <- entries[nzchar(entries)]
+  names <- trimws(sub("=.*$", "", entries))
+  labelled <- grepl("=", entries, fixed = TRUE)
+  labels <- stats::setNames(trimws(sub("^[^=]*=", "", entries[labelled])), names[labelled])
+  labels <- labels[nzchar(labels) & labels != names(labels)]
+  list(order = unique(names[nzchar(names)]), labels = labels)
+}
+
+#' Set the order and labels once, in the configure chunk.
+#'
+#' @param settings the report settings (sample_order, workbook_sample_order).
+#' @param plate_order the samples in plate order (the adapter config's Round 1
+#'   tags), used when the workbook's order was not passed.
+#' @param samples the samples this report shows, to warn about names in
+#'   sample_order that match none of them.
+use_sample_order <- function(settings, plate_order = character(), samples = character()) {
+  given <- parse_sample_order(settings$sample_order)
+  workbook <- as.character(unlist(settings$workbook_sample_order))
+  if (!length(workbook)) workbook <- unique(unlist(strsplit(as.character(plate_order), "+",
+                                                             fixed = TRUE)))
+  # Every sample of the run, not only this reference's: a sample on another
+  # genome is not a typo.
+  known <- unique(c(samples, workbook))
+  if (length(known)) {
+    unknown <- setdiff(c(given$order, names(given$labels)), known)
+    if (length(unknown)) warning("sample_order names sample(s) this run does not have: ",
+                                 paste(unknown, collapse = ", "), call. = FALSE)
+  }
+  # A label must stay one sample's: two samples under one label, or a label
+  # that is another sample's name, would be drawn as one.
+  labels <- given$labels
+  taken <- c(labels[duplicated(labels)],
+             labels[labels %in% setdiff(c(known, given$order), names(labels))])
+  if (length(taken)) {
+    warning("sample_order label(s) ", paste(unique(taken), collapse = ", "), " would name two ",
+            "samples; those samples keep their names", call. = FALSE)
+    labels <- labels[!labels %in% taken]
+  }
+  .mabid_theme_env$sample_order <- unique(c(given$order, workbook))
+  .mabid_theme_env$sample_labels <- labels
+  invisible(.mabid_theme_env$sample_order)
+}
+
+#' Rank of each sample in the report's order: the configured samples first,
+#' anything else after them by name, the unassigned population last.
+sample_rank <- function(x) {
+  x <- as.character(x)
+  known <- .mabid_theme_env$sample_order
+  others <- sort(setdiff(unique(x[!is.na(x)]), c(known, UNASSIGNED_SAMPLE)))
+  levels <- c(known, others, UNASSIGNED_SAMPLE)
+  match(x, levels)
+}
+
+#' The distinct samples of `x`, in the report's order.
+sort_samples <- function(x) {
+  x <- unique(as.character(x))
+  x <- x[!is.na(x)]
+  x[order(sample_rank(x))]
+}
+
+#' Display names: a sample's label, anything else unchanged.
+sample_label <- function(x) {
+  x <- as.character(x)
+  labels <- .mabid_theme_env$sample_labels
+  hit <- !is.na(x) & x %in% names(labels)
+  x[hit] <- unname(labels[x[hit]])
+  x
+}
+
+#' Samples as a factor of their display names, in the report's order.
+#' `all`: every configured sample a level, also those not in `x`, so that the
+#' layers of one plot share one order (a discrete scale takes the levels of
+#' its layers first come, first served; unused levels are dropped when drawn).
+sample_factor <- function(x, all = FALSE) {
+  levels <- sort_samples(c(if (all) .mabid_theme_env$sample_order, as.character(x)))
+  factor(as.character(x), levels = levels, labels = sample_label(levels))
+}
+
+#' Put every `sample` column of a plot (and of each patchwork panel) in the
+#' report's order, under its display names. A column that is already a factor
+#' was ordered on purpose and is left alone.
+order_samples_in_plot <- function(p) {
+  if (inherits(p, "patchwork")) {
+    for (i in seq_along(p$patches$plots)) {
+      p$patches$plots[[i]] <- order_samples_in_plot(p$patches$plots[[i]])
+    }
+  }
+  if (!inherits(p, "ggplot")) return(p)
+  fix <- function(d) {
+    if (is.data.frame(d) && "sample" %in% names(d) && !is.factor(d$sample)) {
+      d$sample <- sample_factor(d$sample, all = TRUE)
+    }
+    d
+  }
+  p$data <- fix(p$data)
+  for (layer in p$layers) layer$data <- fix(layer$data)
+  p
 }
 
 #' Look up epitope colours, falling back to grey for anything unknown rather

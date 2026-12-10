@@ -551,6 +551,21 @@ over `sr`. Three things to know:
 - The cis/trans rescue re-aligns its candidates with the same extra flags, so
   a scoring change applies to both passes.
 
+### Merging
+
+**`merge_groups`** (`16`; a whole number, 1 or more) — how many tasks merge
+one library's chunks for one genome. Each merges a group of whole contigs
+across every chunk, the groups as even in reads as the contigs allow, and one
+more task takes the reads with no position; a last task joins them in
+contig order. The merged BAM is the same read for read whatever the number.
+On a 98-chunk PBMC library (188 GB of chunks) one merge took 55.5 min,
+8 groups 25.2 min and 16 groups 18.5 min
+([performance.md](performance.md#merging-the-chunks)). Past 16 the largest
+contig sets the pace: on GRCh38, chr1 alone holds 8.6% of the reads. On
+storage that serves many small reads slowly, more groups also means more
+requests in flight. `conf/local-small.config` sets 4. With `1`, a single
+task merges everything (plus the unplaced-reads task and the join).
+
 ### Chemistry diagnostics
 
 **`make_library_profile`** (`true`) — tables from one scan of the tagged BAM,

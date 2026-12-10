@@ -185,7 +185,7 @@ duplet_table <- function(dd) {
                         flagged_reads = sum(as.numeric(unique_reads)[co_travelled | deep]),
                         reads = sum(as.numeric(unique_reads))), by = "sample"]
   agg <- merge(agg, flags, by = "sample")
-  agg <- agg[order(agg$sample), ]
+  agg <- agg[order(sample_rank(agg$sample)), ]
   count_pct <- function(n, of) paste0(label_exact()(n), " (", scales::percent(n / of, accuracy = 0.1), ")")
   data.frame(
     sample = agg$sample,
@@ -237,7 +237,7 @@ sticky_links_table <- function(dd, max_rows = 20) {
   on_link <- function(stage, from, to) {
     hit <- if (stage == "Round 1") cells$round1 == from & cells$round2 == to else
       cells$round2 == from & cells$round3 == to
-    smp <- sort(unique(cells$sample[hit]))
+    smp <- sample_label(sort_samples(cells$sample[hit]))
     paste0(sum(hit), if (length(smp)) paste0(" (", paste(smp, collapse = ", "), ")") else "")
   }
   l <- utils::head(l, max_rows)
@@ -261,7 +261,7 @@ plot_duplet_flags <- function(dd, title = NULL) {
                    ifelse(d$deep, "unusually deep",
                    ifelse(d$co_travelled, "co-travelling link", "not flagged"))),
                    levels = names(FLAG_COLOURS))
-  d$sample <- factor(d$sample)
+  d$sample <- sample_factor(d$sample)
   limits <- unique(d[, c("sample", "deep_limit")])
   limits <- limits[is.finite(limits$deep_limit), ]
   limits$x <- as.numeric(limits$sample)

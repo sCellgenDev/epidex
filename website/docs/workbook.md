@@ -237,8 +237,9 @@ hover comment on every setting, and every cell locked except the values:
 | `Pipeline settings` | the run: `input`, `outdir`, `genomes`, and every pipeline parameter, described as in the [Parameter reference](modules/parameters.md) |
 | `Report` | the [QC report](report.md): `make_report`, the reference annotation (`gtf`, `reference_presets`, `cell_types`), cells, regions and tracks, tornado plots, theme and figure dpi |
 
-`--set key=value` pre-fills a setting; `--out` writes a copy instead of
-updating the workbook. `epidex run` passes only the values that differ from the
+`--set key=value` fills in a setting on the sheet that has it (`--set
+report.gtf=PATH` for the two names on two sheets, `gtf` and `bin_size`); `--out`
+writes a copy instead of updating the workbook. `epidex run` passes only the values that differ from the
 pipeline's defaults, so a workbook made for an older version does not pin
 defaults that have since changed. Precedence, last wins: `nextflow.config`,
 then the workbook, then the command line.

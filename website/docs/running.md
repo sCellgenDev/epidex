@@ -138,6 +138,7 @@ since. The settings that change results are explained on
 ```bash
 epidex workbook EXP001_config.xlsx                                   # add or refresh the sheets
 epidex workbook EXP001_config.xlsx --set profile=local-small --set reference_dir=/refs
+epidex workbook EXP001_config.xlsx --set report.gtf=/refs/mm10/genes.gtf.gz --set top_cells=500
 epidex workbook EXP001_config.xlsx --out EXP001_config.v2.xlsx       # write a copy
 ```
 
@@ -145,8 +146,13 @@ It adds the Site, Pipeline settings and Report sheets to a workbook that lacks
 them, with the pipeline's current defaults, a drop-down where the choices are
 fixed and a description on every setting. On an existing workbook it brings
 colours, comments and drop-downs up to date and keeps every value.
-`--set KEY=VALUE` pre-fills a Site or Pipeline settings value (repeatable);
-Report settings are typed into the Report sheet.
+`--set KEY=VALUE` fills in a value on the sheet that has the setting (Site,
+Pipeline settings or Report; repeatable), and `--set KEY=` clears it. Each
+value is checked first, so a misspelt name or a choice that does not exist is
+an error. Two names are on two sheets, `gtf` and `bin_size`: they are a
+pipeline parameter (the run's annotation, its tile size) and a report setting
+(the report's gene track, its matrices' bin size). Name the sheet for them:
+`--set report.gtf=PATH` or `--set pipeline.gtf=PATH`.
 
 The Site sheet holds what describes the machine rather than the experiment:
 
@@ -171,7 +177,15 @@ the Report sheet (a region added, a tornado plot set):
 
 ```bash
 epidex report EXP001_config.xlsx --outdir /data/EXP001/results
+epidex report EXP001_config.xlsx --gtf /refs/mm10/genes.gtf.gz --reference_presets presets.csv
 ```
+
+Any Report sheet setting can also be given on the command line, as
+`--<setting> VALUE`: it overrides the sheet for this render only, and the
+workbook is not changed. A relative path is taken from the current directory.
+`--gtf ''` falls back to the report's default, and a TRUE/FALSE setting given
+alone (`--rasterize_plots`) is TRUE. To keep a value for the next renders, put
+it on the sheet: `epidex workbook EXP001_config.xlsx --set report.gtf=PATH`.
 
 It rewrites `<outdir>/pipeline_info/report_settings.yml` and renders the way
 the run does: as a Slurm job of its own when the Site sheet's profile is

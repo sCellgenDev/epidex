@@ -4565,3 +4565,23 @@ def test_chromaflex_reads_genome_and_fastq_rows_right_after_the_dpms():
     samples = blocks["samples"]
     assert [s.dpm_to_target for s in samples] == [{"DPM6D8": "H3K27me3-2nd"}, {"DPM6C4": "H3K4me3-2nd"}]
     assert [(s.genome, s.fastq) for s in samples] == [("hg38", "S1_"), ("mm10", "S2_")]
+
+
+def test_sample_order_follows_the_workbook(tmp_path: Path):
+    """The report's default sample order: a plate's samples by their first well
+    (row by row, A1 before A2 before B1; a barnyard well's samples as written),
+    a side-by-side workbook's columns left to right; named as the outputs are."""
+    from epidex.samplesheet import SampleColumn, Workbook, sample_order
+
+    plate = Workbook(path=tmp_path / "p.xlsx", summary={"Experiment": "SC001"},
+                     well_to_sample={"B1": "zeta", "A2": "alpha", "A10": "mid",
+                                     "A1": "zeta", "C3": "beta; gamma", "C4": "7x1µg"})
+    assert sample_order(plate) == ["zeta", "alpha", "mid", "beta", "gamma", "7x1ug"]
+
+    columns = Workbook(path=tmp_path / "c.xlsx", summary={"Experiment": "BULK001"},
+                       samples=[SampleColumn(name="K562 b"), SampleColumn(name="HAP1"),
+                                SampleColumn(name="K562 b")])
+    assert sample_order(columns) == ["K562-b", "HAP1"]
+
+    single = Workbook(path=tmp_path / "s.xlsx", summary={"Experiment": "BULK002"})
+    assert sample_order(single) == ["BULK002"]

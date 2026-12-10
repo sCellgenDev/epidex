@@ -223,7 +223,7 @@ plot_cell_matrix <- function(files, region, cells_by_sample, bin_size = NULL,
       show_heatmap_legend = i == 1,
       cluster_rows = FALSE, cluster_columns = FALSE,
       show_row_names = FALSE, show_column_names = FALSE,
-      row_title = paste0(b$label, "\n(", nrow(b$matrix), " cells)"),
+      row_title = paste0(sample_label(b$label), "\n(", nrow(b$matrix), " cells)"),
       row_title_rot = 0,
       row_title_gp = grid::gpar(fontsize = fs - 1),
       height = grid::unit(max(0.3, nrow(b$matrix) * unit_row), "cm"),
@@ -308,6 +308,6 @@ fragment_files_for <- function(run, genome, epitope, ligation = "all", samples =
   keep <- d$epitope == epitope & d$ligation == ligation
   d <- d[keep, , drop = FALSE]
   if (!is.null(samples)) d <- d[d$sample %in% samples, , drop = FALSE]
-  d <- d[order(d$sample), , drop = FALSE]
+  d <- d[order(sample_rank(d$sample)), , drop = FALSE]
   stats::setNames(d$path, d$sample)
 }

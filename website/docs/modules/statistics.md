@@ -266,7 +266,7 @@ container, so the version reported is the one that actually ran.
     `CUT_SITE_INDEX`, `HYBRID_REFERENCE` and `MAPPABILITY` have no `eval()`
     channel — and a cached index would have no command to evaluate anyway.
     The version comes from the process that *uses* the tool:
-    `MINIMAP2_ALIGN`, `STAR_ALIGN` and `SAMTOOLS_MERGE`, the last of which
+    `MINIMAP2_ALIGN`, `STAR_ALIGN` and `SAMTOOLS_MERGE_CONCAT`, the last of which
     always runs.
 
 ---

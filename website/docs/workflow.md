@@ -248,7 +248,9 @@ and 3 barcodes; one or many reference genomes.
                      |                                 |
                      |  collect per (sample, modality, genome)
                      v                                 v
-             [ SAMTOOLS_MERGE ]                [ SAMTOOLS_MERGE ]
+        [ SAMTOOLS_MERGE_GROUP ×N ]       [ SAMTOOLS_MERGE_GROUP ×N ]
+                     |                                 |
+         [ SAMTOOLS_MERGE_CONCAT ]         [ SAMTOOLS_MERGE_CONCAT ]
                      |                                 |
                  merged.bam + .csi                 merged.bam + .csi
                      |                                 |
@@ -369,7 +371,9 @@ identity; they appear in R2 only, and a bulk barcode is that tag alone (`308`).
                                  :............:
                                         |
                                         v
-                              [ SAMTOOLS_MERGE ]
+                           [ SAMTOOLS_MERGE_GROUP ×N ]
+                                        |
+                            [ SAMTOOLS_MERGE_CONCAT ]
                                         |
                                [ DEDUP_READS ]
                                         |   + tagstats.yaml ***  fragment_lengths.yaml ***
