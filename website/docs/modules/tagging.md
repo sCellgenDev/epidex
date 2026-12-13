@@ -1,21 +1,22 @@
-# Tagging and merging
+# Tagging and range tasks
 
 The biology goes onto the reads here. The work is split by what it needs:
 
 <div class="io-table" markdown>
 
-| | Needs the merged library? | |
+| | Needs the other chunks? | |
 |---|---|---|
 | Cut-site assignment | no | Depends only on the read and the reference |
 | Epitope, sample, well, cell | no | Read from the record's own encoded QNAME |
-| Mate topology, fragment length | no | `seqkit` keeps mates in lockstep, so a pair is never split across chunks |
+| Mate topology, fragment length | no | `SPLIT_FASTQ` keeps mates in lockstep, so a pair is never split across chunks |
 | QC verdicts (MAPQ, splice, demux) | no | Properties of one record |
 | **Duplicate ranking** | **yes** | Copies of one molecule land in arbitrary different chunks, so the group only exists in a globally sorted stream |
 
 </div>
 
 So everything in the first four rows is `TAG_CHUNK`, once per chunk, and only
-the last is `DEDUP_READS`, once per library. That split took the critical path
+the last is the duplicate ranking, one range of the library per task, merged
+straight out of the chunks. That split took the critical path
 from 41.3 minutes to 13.1 (**3.2×**) while using *less* total CPU — see
 [Parallelism over the merged BAM](../dev/parallelism.md).
 
@@ -79,7 +80,7 @@ chunk at a time.
 It runs as a **single pipe** so the chunk is read and written once: `bamtags`
 decodes the QNAME, `fixmate` fills in the mate coordinates the fragment length
 needs, `epidex-tag` adds the biology, and the sort at the end is the one
-the merge requires anyway. No intermediate BAM is materialised for it.
+the range tasks require anyway. No intermediate BAM is materialised for it.
 
 ```bash
 epidex-bamtags --bam-in in.bam --bam-out tags.unsorted.bam
@@ -105,8 +106,8 @@ samtools fixmate -m -u tags.unsorted.bam - \
 
 | Output | |
 |---|---|
-| `bam` | `<id>.tags.bam` — coordinate-sorted, with its CSI index `<id>.tags.bam.csi`, written by the sort as it goes; the merge groups read through it |
-| `fragment_lengths` | `<id>.fragment_lengths.yaml` — a per-chunk histogram, summed in `DEDUP_READS` |
+| `bam` | `<id>.tags.bam` — coordinate-sorted, with its CSI index `<id>.tags.bam.csi`, written by the sort as it goes; the range plan counts the reads with it, and each range task reads its own range through it |
+| `fragment_lengths` | `<id>.fragment_lengths.yaml` — a per-chunk histogram, summed in `JOIN_STATS` |
 | `versions` | `pysam` version |
 
 </div>
@@ -180,40 +181,61 @@ motif position rather than a contig's worth. Scanning 3.1 Gbp of FASTA is 1m 5s
 
 ---
 
-## SAMTOOLS_MERGE_GROUP
+## Range tasks (RANGE_PLAN, RANGE_TASK and the joins)
 
-`modules/samtools_merge/main.nf` · `samtools idxstats`, `samtools merge -L`
+`modules/ranges/main.nf` · calls `epidex-range plan`, `run`, `join-split`,
+`join-stats` and `join-fragments`
 
-One library's coordinate-sorted chunks for one genome, merged one group of
-whole contigs at a time: `params.merge_groups` tasks (16 by default), plus one
-for the reads with no position. Grouped by `(sample, library, modality,
-experiment, genome, single_cell)`. The group is released as soon as it holds
-every chunk the library delivers to that genome, whatever the other genomes
-are still doing.
+Everything after `TAG_CHUNK` is a pass over a library's reads in coordinate
+order, and only one of those passes looks across reads at all: duplicate
+ranking, over a window of a few kilobases. So the library is never merged into
+one BAM. It is cut into **ranges**, and each range goes the whole way in one
+task:
 
-Every task reads the chunk indexes (`samtools idxstats`, which reads the index
-only) and works out the same partition, then keeps its own group:
+1. `RANGE_PLAN` cuts the library into ranges of about `params.range_records`
+   records, from the chunks' indexes alone, and writes them to `ranges.jsonl`,
+   one per line. The line count is how many range tasks follow. Grouped by
+   `(sample, library, modality, experiment, genome, single_cell)`, and
+   released as soon as the library has delivered every chunk to that genome,
+   whatever the other genomes are still doing.
+2. `RANGE_TASK` merges its range out of every chunk (`samtools merge -L`, only
+   the chunks' blocks the range touches), ranks the duplicates, writes the
+   result to a scratch `tagged.bam`, and runs these passes over it side by
+   side, one process each:
+    - the epitope split, into per-range shards of the split BAMs
+      ([JOIN_EPITOPE_BAMS](matrices.md#join_epitope_bams));
+    - the per-barcode read statistics and read fate (`make_readstats`);
+    - the oD histogram and motif counts (`make_library_profile`);
+    - the fragment store's rows, single-cell gDNA (`make_fragment_store`).
+3. The joins put the ranges back together: the split BAMs by `samtools cat`
+   in range order, every statistic by summing. `JOIN_STATS` writes the
+   ranking statistics, the fragment lengths, the read statistics and the
+   profile; `JOIN_EPITOPE_BAMS` the split BAMs; `JOIN_FRAGMENT_STORE` the
+   store ([tracks](tracks.md#join_fragment_store)); and, only with
+   `make_tagged_bam`, `JOIN_TAGGED_BAM` the deduplicated library BAM.
 
-- **Contiguous in header order**, so the joined groups are coordinate-sorted
-  without a sort.
-- **Whole contigs**, because a region query returns every read overlapping it,
-  so a boundary inside a contig would put the reads across it in two groups.
-- **As even in reads as the contigs allow.** The smallest possible largest
-  group is found by bisection. On GRCh38 with 16 groups, chr1 alone is the
-  largest, at 8.6% of the reads.
+Every output is the same read for read, and count for count, as merging the
+library, ranking it and running each pass over the merged BAM, whatever the
+number of ranges. A missing range is an error in every join, not a hole in an
+output.
 
-The `unplaced` task extracts each chunk's reads with no position
-(`samtools view <chunk> '*'`; `merge -R` does not take `*`) and concatenates
-them in list order, which is the order a merge gives them. A group left with
-no contigs, when there are fewer contigs than groups, is a header-only BAM.
+**Ranking recomputes nothing.** The cut position is already in `DS`, the
+barcode in `BC`, the gene in `GN`: ranking reads them off the record, ranks
+duplicates, counts, and writes. The adapter configuration decides whether the
+library is deduplicated at all, as it did when tagging was one pass.
 
 <div class="io-table" markdown>
 
 | Input | |
 |---|---|
-| `meta` | The merged BAM's own key: `id` = `<sample>_<modality>.<genome>`, `stem` = `<library>__<modality>__<genome>` |
-| `bams`, `indexes` | Every `TAG_CHUNK` output for that group, with its CSI index |
-| `group` | `001` … `<merge_groups>`, or `unplaced` |
+| `meta` | The library's key: `id` = `<sample>_<modality>.<genome>`, `stem` = `<library>__<modality>__<genome>` |
+| `chunks` `indexes` | Every `TAG_CHUNK` output of the library for that genome, with its CSI index. The plan reads the indexes; a range task its own range of each chunk |
+| `adapter_config` | `RANGE_TASK`, `JOIN_FRAGMENT_STORE` |
+| `ranges` `k` | `RANGE_TASK`: the plan and which line of it to run |
+| `chrom_sizes` `blacklist` | `RANGE_TASK`: the tile matrices' chromosome set, which restricts the split BAMs and the fragment store, and the blacklist, which marks the per-cell tally |
+| `parts` `ranges` | The joins: every range's directory, and how many there should be |
+| `cut_sites` | `JOIN_STATS`: so the fragment-length file can also report what a **complete digest** of this reference would have given |
+| `fragment_length_parts` | `JOIN_STATS`: every chunk's histogram, to be summed |
 
 </div>
 
@@ -221,7 +243,12 @@ no contigs, when there are fewer contigs than groups, is a header-only BAM.
 
 | Output | |
 |---|---|
-| `piece` | `<id>.group_<group>.bam` |
+| `ranges` | `RANGE_PLAN`: `ranges.jsonl` and its line count |
+| `part` | `RANGE_TASK`: `range_<index>/`, holding `dedup.json`, `split/` and `split.json`, and whichever of `readstats.csv`, `read_fate.csv`, `od_histogram.csv`, `motif_counts.csv`, `fragments.npz`/`.json` and `tagged.bam` were asked for. The chunks are deleted once every range is in, the range directories once every join is done, unless `keep_intermediates` |
+| `tagstats` `***` | `JOIN_STATS`: `<library>__<modality>__<genome>.tagstats.yaml` → `statistics/` |
+| `fragment_lengths` `***` | `JOIN_STATS`: `<library>__<modality>__<genome>.fragment_lengths.yaml` → `statistics/fragment_lengths/` |
+| `readstats` `read_fate` `od` `motifs` `***` | `JOIN_STATS`: see [statistics](statistics.md#read-statistics-join_stats) |
+| `bam` `***` | `JOIN_TAGGED_BAM`, with `make_tagged_bam` only: `<library>.<modality>.tagged.bam` + `.csi`/`.bai` → `outs/<genome>/bam/` |
 
 </div>
 
@@ -229,107 +256,52 @@ no contigs, when there are fewer contigs than groups, is a header-only BAM.
 
 | Setting | Default | |
 |---|---|---|
-| `params.merge_groups` | `16` | Group tasks per library and genome; `conf/local-small.config` sets 4 |
-| *(resources)* | | `cpus = 2`, `memory = 2 GB` × attempt. Time from the input size: the group's share taken as twice the even split, at 2 MB/s, at least 1 h, × attempt, at most 12 h (`Sizing.mergeGroupTime`) |
-
-</div>
-
----
-
-## SAMTOOLS_MERGE_CONCAT
-
-`modules/samtools_merge/main.nf` · `samtools cat`, `samtools index`
-
-Joins the groups in header order, then the unplaced reads, and indexes the
-result. `samtools cat` copies the compressed blocks without decoding them and
-keeps the first group's header, which is the merged one. The task fails if a
-group is missing rather than writing an incomplete BAM.
-
-<div class="io-table" markdown>
-
-| Input | |
-|---|---|
-| `meta` | As above |
-| `pieces` | Every `SAMTOOLS_MERGE_GROUP` output for it |
-
-</div>
-
-<div class="io-table" markdown>
-
-| Output | |
-|---|---|
-| `bam` | `<id>.merged.bam` and `<id>.merged.bam.{csi,bai}` |
-| `versions` | `samtools --version` |
-
-</div>
-
-<div class="io-table" markdown>
-
-| Setting | Default | |
-|---|---|---|
-| `params.bam_index` | `csi` | `-c` for CSI, `-b` for BAI |
-| *(resources)* | | `cpus = 4` (for the index), `memory = 2 GB` × attempt. Time: two passes over the pieces at 20 MB/s, at least 1 h, × attempt, at most 12 h (`Sizing.mergeConcatTime`) |
-
-</div>
-
-!!! note "Why the merge is split"
-
-    On a 25-chunk test library the single merge took 2.1 s and was not the
-    bottleneck. At full depth it was: a PBMC library of 98 chunks (188 GB)
-    took 55.5 min as one `samtools merge`, held by its one merge loop, and on
-    a cluster with slower storage it timed out at 4, 8 and 12 h. Split into 16
-    groups it took 18.5 min here, with an identical output
-    ([performance](../dev/performance.md#merging-the-chunks)).
-
----
-
-## DEDUP_READS
-
-`modules/dedup_reads/main.nf` · calls `epidex-tag --stage dedup`
-
-The half of tagging that needs the whole library in one coordinate-sorted
-stream: two reads are the same molecule only if nothing between them says
-otherwise, and "between" spans chunks.
-
-**It recomputes nothing.** The cut position is already in `DS`, the barcode in
-`BC`, the gene in `GN` — this reads them off the record, ranks duplicates,
-counts, and writes.
-
-Its output is the pipeline's headline product: `<library>.<modality>.tagged.bam`,
-e.g. `EXP001.gDNA.tagged.bam`.
-
-<div class="io-table" markdown>
-
-| Input | |
-|---|---|
-| `meta` | The merged library's key |
-| `bam` `bai` | The merged BAM and its index (`.csi` by default, whatever the input's name) |
-| `adapter_config` | The same source tagging used when it was one pass — it is what decides whether the library is deduplicated at all. Deriving that from anything else could drift |
-| `cut_sites` | So the fragment-length file can also report what a **complete digest** of this reference would have given |
-| `fragment_length_parts` | Every chunk's histogram, to be summed |
-
-</div>
-
-<div class="io-table" markdown>
-
-| Output | |
-|---|---|
-| `bam` `***` | `<library>.<modality>.tagged.bam` + `.csi`/`.bai` → `outs/<genome>/bam/` |
-| `stats` `***` | `<library>__<modality>__<genome>.tagstats.yaml` → `statistics/` |
-| `fragment_lengths` `***` | `<library>__<modality>__<genome>.fragment_lengths.yaml` → `statistics/fragment_lengths/` |
-| `versions` | `epidex` version |
-
-</div>
-
-<div class="io-table" markdown>
-
-| Setting | Default | |
-|---|---|---|
+| `params.range_records` | `20000000` | Records per range; a smaller library is one range. `conf/local-small.config` sets 1000000 |
+| `params.make_tagged_bam` | `false` | Keep each range's deduplicated reads and concatenate them into the library's tagged BAM |
 | `params.bam_index` | `csi` | |
 | `params.gdna_read_mode` / `cdna_read_mode` | | In single-end mode no `--fragment-lengths-in` parts are passed, because a measured fragment length is a property of a pair |
-| *(resources)* | | `process_high`, `cpus = 12`, `memory = 4.GB`. SLURM: `cpus = 12`, `memory = 16 GB`, `time = 2 h` — pileups on satellite repeats peaked at 10.8 GB |
+| *(resources)* | | `RANGE_PLAN` 1 cpu; `RANGE_TASK` 4 cpus and 4 GB × attempt (SLURM 6 GB, 2 h); `JOIN_EPITOPE_BAMS` 4 cpus (SLURM 8); `JOIN_STATS` 1 cpu; `JOIN_FRAGMENT_STORE` 2 cpus and 8 GB × attempt (SLURM 24 GB); `JOIN_TAGGED_BAM` 4 cpus for the index (SLURM 8) |
 
 </div>
+
+### How the library is cut
+
+A range is one of three things:
+
+- **A run of small contigs**, merged whole (a BED of whole contigs for
+  `samtools merge -L`). Contigs with no reads are dropped from the plan.
+- **A stretch of one large contig.** Large contigs are cut into stretches of
+  about equal **bytes** of BAM, found by probing the largest chunk's CSI index
+  every 1 Mb, so a dense region gets a shorter stretch. The chunks are
+  consecutive slices of the FASTQ, so each is spread over the genome as the
+  library is.
+- **A block of chunks' unplaced reads** (no position at all). These sort
+  after every contig, chunk by chunk, so a block of consecutive chunks
+  (ordered by name) is a contiguous stretch of what the merged library would
+  hold.
+
+The record counts come from the chunks' index statistics, summed, so planning
+reads no reads. **At most 256 ranges are planned, however many contigs the
+reference has**: on an assembly with 27k contigs, of which ~200 are
+chromosomes, the scaffolds are grouped into runs and a library is still at
+most 256 tasks, not 27k.
+
+### Ranking a stretch of a contig
+
+Cutting inside a contig used to be ruled out, because two duplicates either
+side of a cut would land in different workers and both rank 0. That made chr1
+an indivisible floor: on a full PBMC lane chr1, chr2 and two contig runs each
+took ~89 minutes while most workers sat idle. Now each stretch is merged and
+ranked with the reads around it:
+
+- reads from **50 kb before** the stretch (5 dedup windows) rebuild the state
+  a single pass would have arrived with, and
+- reads from **30 kb after** it (3 windows) settle its last pairs.
+
+Only reads starting inside the range are written and counted. Duplicate keys
+carry their position and pending mates expire after the 10 kb window, so the
+state at a range start depends only on the reads just before it, and the
+output is the same read for read as a single pass.
 
 ### Nothing is sorted afterwards
 
@@ -343,44 +315,37 @@ release the group at once. That scrambled a sorted file, which is why a full
 8.5 GB peak RSS came from. `DedupWindow` now stamps `ri` on arrival and passes
 the read straight through; the window survives only to bound the key table.
 
-Output order is therefore input order, the per-contig parts are concatenated in
-header order, and the result is **coordinate-sorted by construction**. The sort
-is gone, not faster.
+Output order is therefore input order, the ranges are concatenated in file
+order, and every output is **coordinate-sorted by construction**. The sort is
+gone, not faster.
 
 ```bash
 # Index AFTER the data file exists, so the index is never older than the BAM.
 samtools index -@ ${task.cpus} -c out.bam
 ```
 
-### It is the longest task in the run, and within 2% of its floor
+### Why no merged BAM
 
-Scaling on the two-genome library's 365M records:
+On a full PBMC lane (98 chunks, 188 GB in; 1.56 billion records, 123 GB out)
+the merged stages ran one after another, each a full pass over the library:
 
 <div class="io-table dense" markdown>
 
-| processes | wall | speedup | efficiency |
-|---|---|---|---|
-| 1 | 6043 s | 1.00× | 100% |
-| 6 | 1410 s | 4.29× | 71% |
-| **12** | **724 s** | **8.35×** | **70%** |
-| 20 | 558 s | 10.83× | 54% |
-| 32 | 543 s | 11.13× | 35% |
+| | |
+|---|---|
+| one `samtools merge` | 55.5 min (18.5 min as 16 contig groups) |
+| duplicate ranking | 1 h 58 min in one task; ~22 min as one task per range of the merged BAM |
+| `SPLIT_BY_EPITOPE`, `READSTATS`, `LIBRARY_PROFILE`, `FRAGMENT_STORE` | 55 to 88 min each, side by side |
 
 </div>
 
-The floor is **chromosome 1**: no partition can divide a contig, and chr1 at
-~22–30M records is ~490 s of indivisible work. Against 558 s measured at 20
-processes, with ~51 s of serial spawn, planning and `samtools cat`, that is
-within 2%.
-
-Going below it means splitting *within* a contig, and that breaks duplicate
-detection — two duplicates either side of the cut land in different workers and
-both rank 0. That is a redesign of the dedup boundary handling, not a tuning
-change.
-
-It gets 12 cores rather than the 6.6 it filled because there is only one of
-these tasks per library and genome, and they are on the critical path: cores
-bought here are cores that shorten the run.
+Per range, from the chunks, on two ranges of that lane (~20M records each):
+the merge took 42–45 s, the ranking 457–492 s, and the four passes over the
+result, side by side, 284–300 s, each under 0.6 GB. So a range task is about
+14 minutes, and with the ranges running together the stretch from tagging to
+the split BAMs is expected to take about 20 minutes rather than about two
+hours. No 123 GB merged BAM is written and read back, and the tagged BAM,
+which nothing in the pipeline reads, is made only when asked for.
 
 ### The fragment-length file
 

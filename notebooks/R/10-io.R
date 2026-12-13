@@ -20,35 +20,42 @@ mabid_run <- function(run_dir) {
   stats_dir <- file.path(run_dir, "statistics")
   if (!dir.exists(outs)) stop("no outs/ directory under ", run_dir)
 
-  # Every directory in outs/ is a reference. One without a bam/ is a run that
-  # stopped before its merged BAMs were published: say so, and report on the
-  # others.
+  # Every directory in outs/ is a reference.
   genomes <- sort(basename(list.dirs(outs, recursive = FALSE)))
-  no_bam <- genomes[!dir.exists(file.path(outs, genomes, "bam"))]
-  if (length(no_bam)) {
-    warning("outs/", paste(no_bam, collapse = ", outs/"), " has no bam/ directory ",
-            "(did the run stop early?); left out of the report", call. = FALSE)
-    genomes <- setdiff(genomes, no_bam)
-  }
 
-  # Every merged BAM is <library>.<modality>.tagged.bam, which is also the
-  # only place both fields appear together, so the inventory is read from it.
-  # A library is one FASTQ pair. A single-cell experiment is one library named
-  # after the experiment; a bulk experiment has one library per sample, named
-  # <experiment>__<sample>, and its report covers all of them.
-  bams <- list.files(file.path(outs, genomes, "bam"), pattern = "\\.tagged\\.bam$",
-                     full.names = TRUE)
-  library <- sub("\\.([^.]+)\\.tagged\\.bam$", "", basename(bams))
+  # Every library writes statistics/<library>__<modality>__<genome>.tagstats.yaml,
+  # whether or not its tagged BAM was published (make_tagged_bam is opt-in), so
+  # the inventory is read from those names. A library is one FASTQ pair. A
+  # single-cell experiment is one library named after the experiment; a bulk
+  # experiment has one library per sample, named <experiment>__<sample>, and
+  # its report covers all of them. The library may itself hold `__`, so the
+  # modality and genome are taken from the right.
+  stats <- list.files(stats_dir, pattern = "\\.tagstats\\.yaml$", full.names = TRUE)
+  fields <- strsplit(sub("\\.tagstats\\.yaml$", "", basename(stats)), "__", fixed = TRUE)
+  fields <- fields[lengths(fields) >= 3]
+  library <- vapply(fields, function(f) paste(utils::head(f, -2), collapse = "__"), "")
   bam_info <- data.frame(
-    path       = bams,
-    genome     = basename(dirname(dirname(bams))),
+    genome     = vapply(fields, function(f) f[length(f)], ""),
     library    = library,
     experiment = sub("__.*$", "", library),
     sample     = ifelse(grepl("__", library, fixed = TRUE),
                         sub("^.*?__", "", library, perl = TRUE), NA_character_),
-    modality   = sub("^.*\\.([^.]+)\\.tagged\\.bam$", "\\1", basename(bams)),
+    modality   = vapply(fields, function(f) f[length(f) - 1], ""),
     stringsAsFactors = FALSE
   )
+  # The tagged BAM, when the run published it; NA otherwise.
+  bam_info$path <- file.path(outs, bam_info$genome, "bam",
+                             paste0(bam_info$library, ".", bam_info$modality, ".tagged.bam"))
+  bam_info$path[!file.exists(bam_info$path)] <- NA_character_
+  bam_info <- bam_info[bam_info$genome %in% genomes, , drop = FALSE]
+  # A reference without statistics is a run that stopped before its libraries
+  # were tagged: say so, and report on the others.
+  empty <- setdiff(genomes, bam_info$genome)
+  if (length(empty)) {
+    warning("no tagging statistics for outs/", paste(empty, collapse = ", outs/"),
+            " (did the run stop early?); left out of the report", call. = FALSE)
+    genomes <- setdiff(genomes, empty)
+  }
   libraries <- unique(bam_info[, c("library", "experiment", "sample")])
   libraries$label <- ifelse(is.na(libraries$sample), libraries$library, libraries$sample)
   rownames(libraries) <- NULL
@@ -395,6 +402,50 @@ ROUND_LABELS <- c(TAG1 = "Round 1", TAG2 = "Round 2", TAG3 = "Round 3")
 round_label <- function(category) {
   category <- as.character(category)
   ifelse(category %in% names(ROUND_LABELS), ROUND_LABELS[category], category)
+}
+
+# ------------------------------------------------------------- BED files ----
+
+#' The data lines of a BED file.
+#'
+#' Plain, gzip or bgzip (`.gz`, `.bgz`), bzip2, xz, or a `.zip` archive that
+#' holds one BED. Read through a connection, so nothing is unpacked to disk:
+#' `fread()` on a `.gz` decompresses into tempdir(), which a compute node may
+#' cap well below a genome-wide peak set. Blank, `#`, `track` and `browser`
+#' lines are left out.
+read_bed_lines <- function(path) {
+  # file() recognises gzip, bzip2 and xz by their first bytes, whatever the
+  # name; readLines() opens and closes the connection.
+  con <- if (grepl("\\.zip$", path, ignore.case = TRUE)) unz(path, zip_bed_member(path)) else file(path)
+  lines <- readLines(con, warn = FALSE)
+  lines[nzchar(lines) & !grepl("^(#|track|browser)", lines)]
+}
+
+#' A BED file as a table of its columns, unnamed (V1, V2, ...); a file with
+#' no regions gives an empty table.
+read_bed <- function(path) {
+  lines <- read_bed_lines(path)
+  if (!length(lines)) return(data.table::data.table())
+  data.table::fread(text = lines, header = FALSE, sep = "\t", fill = TRUE,
+                    showProgress = FALSE)
+}
+
+#' The BED inside a zip archive: its one `.bed` member, or its only file.
+zip_bed_member <- function(path) {
+  members <- utils::unzip(path, list = TRUE)$Name
+  # Directories, and the resource forks a Mac adds to an archive it makes.
+  members <- members[!grepl("/$", members) & !grepl("(^|/)(__MACOSX/|\\._)", members)]
+  beds <- members[grepl("\\.bed$", members, ignore.case = TRUE)]
+  pick <- if (length(beds) == 1) beds else if (length(members) == 1) members else character()
+  if (!length(pick)) {
+    stop(path, ": expected one .bed file in the zip archive, found ",
+         if (length(members)) paste(members, collapse = ", ") else "nothing", call. = FALSE)
+  }
+  if (grepl("\\.(gz|bgz|bz2|xz|zip)$", pick, ignore.case = TRUE)) {
+    stop(path, ": ", pick, " is compressed inside the zip archive; ",
+         "give the .bed or .bed.gz itself", call. = FALSE)
+  }
+  pick
 }
 
 # ----------------------------------------------------------- statistics -----
@@ -1202,8 +1253,11 @@ read_kit_record <- function(run, genome = NULL) {
       tag_library = paste(pick("tag_library"), collapse = ", "),
       pipeline_version = as.character(y$pipeline_version %||% "")))
   }
+  # Without kit.yml: the kit line every BAM header carries, from the tagged BAMs
+  # when they were published and the split BAMs otherwise.
   bams <- run$bams$path
   if (!is.null(genome)) bams <- bams[run$bams$genome == genome]
+  bams <- c(stats::na.omit(bams), run_files(run, "split_bam", genome = genome))
   for (bam in bams) {
     header <- tryCatch(suppressWarnings(system2("samtools", c("view", "-H", shQuote(bam)),
                                                 stdout = TRUE, stderr = FALSE)),

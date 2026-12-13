@@ -19,7 +19,8 @@
 #                  line in the FRiP panels (read-based, primary mapped reads).
 #                  A row without one borrows the BAM of the row with its epitope.
 # bed              peak, domain or feature regions: a FRiP peak set and/or a
-#                  tornado region set.
+#                  tornado region set. Plain, gzipped (.bed.gz, bgzip too) or
+#                  a .zip holding one .bed; read as is, nothing to unpack.
 # bigwig           coverage track: drawn in the correlation, the browser tracks
 #                  and the tornado plots of its epitope.
 # anchor           how the tornado plots place the bed regions: center (peaks),

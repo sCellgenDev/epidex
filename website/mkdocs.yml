@@ -165,7 +165,7 @@ nav:
       - Reference preparation: modules/reference.md
       - Read processing: modules/reads.md
       - Alignment: modules/alignment.md
-      - Tagging and merging: modules/tagging.md
+      - Tagging and range tasks: modules/tagging.md
       - Splitting and matrices: modules/matrices.md
       - Tracks and fragments: modules/tracks.md
       - Statistics and bookkeeping: modules/statistics.md

@@ -27,8 +27,8 @@ The kits differ in what else is barcoded:
 epidex turns the sequencer's FASTQ pairs into analysis-ready files. It reads
 the barcodes off each read pair to find its cell, sample and antibodies, maps
 the pair to the sample's own genome, finds the restriction site it was cut
-at, and counts every ligation. Out come a tagged BAM per library, a BAM per
-sample and epitope, coverage tracks, fragment files, count matrices, statistics
+at, and counts every ligation. Out come a BAM per sample and epitope (and,
+on request, one tagged BAM per library), coverage tracks, fragment files, count matrices, statistics
 on what happened to every read, and an optional QC report.
 
 Everything is driven by one Excel workbook per experiment: which sample is in
@@ -53,8 +53,8 @@ belongs to.
 | Trim | Remove 3' read-through adapter (and TSO and polyA for cDNA). The 5' DPM is kept on gDNA reads | [Read processing](modules/reads.md) |
 | Align | minimap2 for gDNA (paired-end by default), STAR for cDNA | [Alignment](modules/alignment.md) |
 | Cis rescue | gDNA in paired-end mode (`rescue_cis_ties`, on by default): re-place pairs whose mates landed on different chromosomes when a cis placement is as good | [Alignment](modules/alignment.md) |
-| Tag | Cut site and its distance (`DS`, `oD`), epitope pair (`ep`), sample, cell, UMI, mate topology, fragment length, and why a read is not counted (`RR`) | [Tagging and merging](modules/tagging.md) |
-| Merge, deduplicate | All chunks of a library into one sorted `*.tagged.bam` per genome, with duplicates ranked | [Tagging and merging](modules/tagging.md) |
+| Tag | Cut site and its distance (`DS`, `oD`), epitope pair (`ep`), sample, cell, UMI, mate topology, fragment length, and why a read is not counted (`RR`) | [Tagging and range tasks](modules/tagging.md) |
+| Rank duplicates, split | One range of a library per task, merged from its chunks: duplicates ranked, then split into a BAM per sample and epitope and counted; the ranges joined. The library's `*.tagged.bam` only with `make_tagged_bam` | [Tagging and range tasks](modules/tagging.md) |
 | Split by epitope | One BAM per sample, epitope and ligation mode | [Splitting and matrices](modules/matrices.md) |
 | Coverage, fragments | bigWig tracks (RPGC by default) and, for single cell, fragment files | [Tracks and fragments](modules/tracks.md) |
 | Matrices | Binned tiles per epitope and genes for the transcriptome: h5ad, loom, and one MuData (h5mu) per genome and ligation mode | [Splitting and matrices](modules/matrices.md) |
@@ -203,7 +203,7 @@ and 3 barcodes; one or many reference genomes.
                 (reports only; never changes what is trimmed)
                      |                                     |
                      v                                     v
-              [ SEQKIT_SPLIT ]                      [ SEQKIT_SPLIT ]
+              [ SPLIT_FASTQ ]                       [ SPLIT_FASTQ ]
                      |     ~32 chunks, R1/R2 kept in lockstep by .part_NNN
                      |                                     |
               ......+......                         ......+......
@@ -248,31 +248,31 @@ and 3 barcodes; one or many reference genomes.
                      |                                 |
                      |  collect per (sample, modality, genome)
                      v                                 v
-        [ SAMTOOLS_MERGE_GROUP ×N ]       [ SAMTOOLS_MERGE_GROUP ×N ]
+                [ RANGE_PLAN ]                    [ RANGE_PLAN ]
+                     |   ranges of ~range_records      |
+                     v   records, from chunk indexes   v
+             [ RANGE_TASK ×N ]                 [ RANGE_TASK ×N ]
                      |                                 |
-         [ SAMTOOLS_MERGE_CONCAT ]         [ SAMTOOLS_MERGE_CONCAT ]
+                     |   per range: merge it out of the chunks, rank duplicates (ri),
+                     |   then side by side: epitope split, readstats, profile,
+                     |   fragment-store rows. No merged BAM is written.
                      |                                 |
-                 merged.bam + .csi                 merged.bam + .csi
-                     |                                 |
-                     v                                 v
-              [ DEDUP_READS ]                   [ DEDUP_READS ]
-                     |                                 |
-                     |   the only part needing the whole library in one sorted
-                     |   stream: rank duplicates (ri), count, summarise
-                     |   + <exp>__gDNA__<genome>.tagstats.yaml        ***
-                     |   + <exp>__gDNA__<genome>.fragment_lengths.yaml ***
-                     v                                 v
-    outs/<genome>/bam/<exp>.gDNA.tagged.bam   outs/<genome>/bam/<exp>.cDNA.tagged.bam   ***
-                     |                                 |             (+ .csi)
                      +----------------+----------------+
+                                      |   the ranges joined, per library and genome:
                                       |
-              +-----------+-----------+-------------------+
-              |           |                              |
-              v           v                              v
-      [ READSTATS ]  [ LIBRARY_DEPTH ]           [ SPLIT_BY_EPITOPE ]
-              |           ^ (from DEMUX depth keys)       |
-       readstats.csv      |                              |  one BAM per sample x epitope x mode
-            ***      library_depth.yaml ***               |  + split_by_epitope.csv  ***
+     [ JOIN_STATS ]  tagstats.yaml, fragment_lengths.yaml, readstats.csv,
+                     read_fate.csv, od_histogram.csv, motif_counts.csv  ***
+     [ JOIN_TAGGED_BAM ]  make_tagged_bam only:
+                     outs/<genome>/bam/<exp>.<modality>.tagged.bam  ***
+     [ JOIN_FRAGMENT_STORE ]  make_fragment_store only: outs/<genome>/stores/  ***
+     [ LIBRARY_DEPTH ]  from the DEMUX depth keys: library_depth.yaml  ***
+                                      |
+                                      +-------------------+
+                                                          v
+                                                [ JOIN_EPITOPE_BAMS ]
+                                                          |  one BAM per sample x epitope x mode
+                                                          |  + split_by_epitope.csv  ***
+                                                          |  + cell_counts.tsv.gz    ***
                                                           v
               <exp>__<sample>__<epitope>__{homotone|heterotone|all}.bam
                                                           |
@@ -340,7 +340,7 @@ identity; they appear in R2 only, and a bulk barcode is that tag alone (`308`).
                                [ ADAPTER_SCAN ]  ***
                                         |
                                         v
-                               [ SEQKIT_SPLIT ]
+                               [ SPLIT_FASTQ ]
                                         |   chunk size derived from the size of R1
                                  ......+......
                                  :           :
@@ -371,19 +371,20 @@ identity; they appear in R2 only, and a bulk barcode is that tag alone (`308`).
                                  :............:
                                         |
                                         v
-                           [ SAMTOOLS_MERGE_GROUP ×N ]
+                                 [ RANGE_PLAN ]
                                         |
-                            [ SAMTOOLS_MERGE_CONCAT ]
-                                        |
-                               [ DEDUP_READS ]
-                                        |   + tagstats.yaml ***  fragment_lengths.yaml ***
-                                        v
-                 outs/<genome>/bam/<exp>.gDNA.tagged.bam (+ .csi)   ***
-                                        |
+                               [ RANGE_TASK ×N ]
+                                        |   per range: merge, rank duplicates,
+                                        |   split, readstats, profile
                      +------------------+--------------------+
                      v                                       v
-              [ READSTATS ]  ***                    [ SPLIT_BY_EPITOPE ]
+               [ JOIN_STATS ]                      [ JOIN_EPITOPE_BAMS ]
+       tagstats.yaml ***  fragment_lengths.yaml ***          |
+       readstats.csv ***                                     |
                                                              |
+      ( JOIN_TAGGED_BAM, make_tagged_bam:                    |
+        outs/<genome>/bam/<exp>.gDNA.tagged.bam  *** )       |
+                                                             v
                              <exp>__<sample>__<epitope>__{homotone|heterotone|all}.bam
                                                              |
                                     +------------------------+-----------+

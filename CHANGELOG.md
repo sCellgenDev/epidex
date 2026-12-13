@@ -20,6 +20,10 @@ All notable changes to epidex are listed here. Versions follow
   that order. The Report sheet's new `sample_order` sets another order and can
   give samples display names (`SampleB=cells B, SampleA`) without renaming
   anything or rerunning the pipeline.
+- `make_tagged_bam` (workbook, `nextflow.config` or `--make_tagged_bam true`)
+  publishes the deduplicated library BAM, `<library>.<modality>.tagged.bam`,
+  as before. It is off by default; see "Changed".
+- `range_records` (20M by default): records per range task after tagging.
 
 ### Changed
 
@@ -28,17 +32,59 @@ All notable changes to epidex are listed here. Versions follow
   word.
 - `epidex report` and `epidex workbook` refuse arguments after `--`, which
   only `epidex run` passes on (to Nextflow).
-- The chunks are merged in parallel, one group of whole contigs per task
-  (`SAMTOOLS_MERGE_GROUP`, 16 by default, set with the new `merge_groups`), and
-  then joined and indexed (`SAMTOOLS_MERGE_CONCAT`). The merged BAM is the same
-  read for read. On a 98-chunk library (188 GB) the merge went from 55.5 to
-  18.5 minutes. On a cluster with slow storage the single merge had timed out
-  at 4, 8 and 12 hours.
+- The FASTQs are split by a new `SPLIT_FASTQ` (python-isal, GNU `split` and
+  `bgzip`) instead of `SEQKIT_SPLIT`: 13 minutes instead of 25 on a 129 GB
+  lane. seqkit decompressed each file on one thread, which more threads did not
+  help. The chunks are about 11% larger (bgzip level 1), and the task now fails
+  when R1 and R2 do not hold the same number of reads.
+- Everything after tagging runs one range of each library per task, and no
+  merged BAM is written. `RANGE_PLAN` cuts the library into ranges of about
+  `range_records` records from the chunks' indexes; each `RANGE_TASK` merges
+  its range out of the chunks, ranks the duplicates (with the reads 50 kb
+  before and 30 kb after a range cut inside a contig), and runs the epitope
+  split, read statistics, library profile and fragment-store collection over
+  it; `JOIN_EPITOPE_BAMS`, `JOIN_STATS` and `JOIN_FRAGMENT_STORE` put the
+  ranges back together. This replaces `SAMTOOLS_MERGE`, `DEDUP_READS`,
+  `SPLIT_BY_EPITOPE`, `READSTATS`, `LIBRARY_PROFILE` and `FRAGMENT_STORE`.
+  Every output is the same read for read and count for count (checked against
+  the previous stages' on a test library). On a full PBMC lane the stretch from tagging to
+  the split BAMs is expected to take about 20 minutes instead of about 2 hours.
+  A library is at most 256 ranges however many contigs the reference has:
+  small contigs are grouped, so a 27k-contig assembly is not 27k tasks.
+- The tagged BAM is no longer published unless asked for (`make_tagged_bam`).
+  Nothing in the pipeline reads it any more, and on a full PBMC lane it is
+  about 125 GB. When asked for, it is concatenated from the range
+  tasks' own by `JOIN_TAGGED_BAM`, which nothing waits for. Its header carries
+  the first chunk's program lines rather than every chunk's. The report and
+  `notebooks/tools/combine_runs.py` find a run's libraries from its
+  `statistics/*.tagstats.yaml` instead, and read contig sizes from a split
+  BAM when there is no tagged BAM.
+- Intermediates that a task emits as a directory (the range tasks'
+  `range_<k>/`) are removed during the run like single files, once every join
+  that reads them has written. Before, only regular files were removed.
+- New `epidex-range` (`plan`, `run`, `join-split`, `join-stats`,
+  `join-fragments`). `epidex-tag --stage dedup` is gone.
+  `epidex-split-epitope`, `epidex-readstats`, `epidex-profile` and
+  `epidex-fragment-store` run in one process when used on their own:
+  `--threads` is htslib threads, `epidex-profile --processes` and
+  `epidex-fragment-store --threads` are gone.
+- `epidex-fragment-store` on its own counted every record as `reads`; it now
+  counts the records on the chromosome set, as the pipeline's store always
+  has.
+- The unplaced unmapped reads at the end of the tagged BAM (and of the split
+  BAMs) are in chunk order. They were interleaved in an order that depended
+  on how many workers took them; the reads themselves and every count are the
+  same.
 - `TAG_CHUNK` writes a CSI index beside each chunk BAM, made by the sort as it
-  writes. The merge groups use it to read only their own contigs.
-- The merge's time limits follow the size of the chunks instead of a fixed
-  4 hours that doubled on each retry, so a large library gets enough time on
-  its first attempt (at most 12 hours per attempt).
+  writes. The range tasks use it to read only their own range of each chunk.
+- The report reads the presets' BED files gzipped (`.bed.gz`, bgzip
+  included) or as a `.zip` holding one `.bed`, as well as plain, without
+  unpacking them to disk. A gzipped one was decompressed into the temporary
+  directory before, which a compute node may cap well below a genome-wide
+  peak set; a zipped one could not be read.
+- The blacklist may be a `.zip` holding one `.bed`, as well as plain or
+  gzipped: given as `blacklist`, or found in a genome directory as
+  `*blacklist*.zip`. `epidex run` checks a zipped one before the run starts.
 
 ### Fixed
 

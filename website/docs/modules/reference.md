@@ -112,7 +112,7 @@ Measured: 2m 31s for two genomes, paid once rather than every run.
 !!! note "No version output"
 
     `storeDir` accepts only `val` and `path` outputs, so there is no
-    `eval()` version channel here. `SAMTOOLS_MERGE_CONCAT` reports the samtools
+    `eval()` version channel here. `JOIN_EPITOPE_BAMS` reports the samtools
     version, and it always runs.
 
 ---
@@ -394,7 +394,7 @@ itself would invalidate every cached index.
 </div>
 
 The same summary appears as `in_silico_digest` in each library's
-fragment-length file ([DEDUP_READS](tagging.md#dedup_reads)).
+fragment-length file ([JOIN_STATS](tagging.md#the-fragment-length-file)).
 
 ---
 

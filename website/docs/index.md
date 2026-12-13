@@ -51,7 +51,7 @@ more detail, with the output tree.
 | **Kits** | `ChromaPlex` (single cell), `ChromaPlex-Tx` (single cell plus transcriptome), `bulkMAbID` (bulk) |
 | **Genomes per run** | One or several. Reads are routed to their own reference *before* alignment; wells holding two species are aligned to both and called per cell |
 | **Aligners** | minimap2 for gDNA (paired-end by default), STAR for cDNA |
-| **Main outputs** | `*.tagged.bam`, per-epitope BAMs, bigWig, fragment files, h5ad, loom, h5mu, statistics, an HTML QC report (opt-in) |
+| **Main outputs** | per-epitope BAMs, `*.tagged.bam` (opt-in), bigWig, fragment files, h5ad, loom, h5mu, statistics, an HTML QC report (opt-in) |
 | **Requires** | Nextflow 26.04 or later, Java 17 or later, Apptainer, Singularity or Docker; the container image comes by itself |
 | **Platforms** | Linux and Slurm clusters with Apptainer; macOS and other Docker-only machines with Docker (see [Installation](installation.md#platforms)). Windows is not supported |
 | **Network** | Only to build the image. Runs are offline, apart from the optional completion e-mail |

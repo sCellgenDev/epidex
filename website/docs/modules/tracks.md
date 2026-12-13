@@ -2,7 +2,8 @@
 
 Three processes producing files that a genome browser or a single-cell
 toolkit reads directly. `BAM_COVERAGE` and `FRAGMENTS` work from the
-epitope-split BAMs; `FRAGMENT_STORE` from the tagged BAM.
+epitope-split BAMs; `JOIN_FRAGMENT_STORE` from the rows the range tasks
+collected.
 
 ---
 
@@ -91,7 +92,7 @@ per-chromosome B-tree.
 
 Restricting to the selected contigs means dropping the reads, dropping the
 `@SQ` lines, **and** blanking mate references that point at a dropped contig —
-otherwise the records are invalid. `SPLIT_BY_EPITOPE` does all three while it
+otherwise the records are invalid. The epitope split does all three while it
 writes the split BAMs (`--only-chromosome-set`), so they arrive here holding
 only the selected contigs, reads and header alike, and this process filters
 nothing itself. That is also what keeps the contig count, and so the memory,
@@ -135,11 +136,11 @@ blacklist: no interval matched a selected contig; continuing without
 
 !!! note "`--minMappingQuality` repeats a filter the input already passed"
 
-    `SPLIT_BY_EPITOPE` writes these BAMs through the same
+    The epitope split writes these BAMs through the same
     `alignment_passes()` predicate, so a read below the threshold never
     reaches here. It is stated anyway so the **track carries the guarantee
-    itself** rather than inheriting it — point this process at a merged tagged
-    BAM and the bigwigs would otherwise disagree with every matrix about which
+    itself** rather than inheriting it — point this process at a tagged
+    library BAM and the bigwigs would otherwise disagree with every matrix about which
     reads count.
 
 ---
@@ -222,9 +223,9 @@ axis** with the h5ad and the loom rather than having a similar-looking one.
 
 ---
 
-## FRAGMENT_STORE
+## JOIN_FRAGMENT_STORE
 
-`modules/fragment_store/main.nf` · calls `epidex-fragment-store`
+`modules/ranges/main.nf` · calls `epidex-range join-fragments`
 
 Every fragment of a library **once**, with the epitope of both ends, as one
 zstd Parquet file per library and genome. The per-epitope fragment files hold a
@@ -232,16 +233,20 @@ fragment once per ligation and per epitope, which suits tools that count
 ligations; the store is for anything that wants the fragments themselves, for
 example to see which fragments are heterotone and what the partner was.
 
-Off by default. Single-cell gDNA only, and read from the **tagged** BAM, which
-holds each fragment once. The filters are the split's, the chromosome set
-included, and the interval is the fragment files' — so the rows are exactly
-the fragments those files count.
+Off by default. Single-cell gDNA only. Each
+[range task](tagging.md#range-tasks-range_plan-range_task-and-the-joins)
+collects its range's rows from its deduplicated reads, before the split, so
+each fragment is there once; this task renumbers the cells and epitopes into
+one coding for the library, sorts the rows and writes the files. The filters
+are the split's, the chromosome set included, and the interval is the
+fragment files' — so the rows are exactly the fragments those files count.
 
 <div class="io-table" markdown>
 
 | Input | |
 |---|---|
-| `meta` `bam` `index` | The tagged BAM from `DEDUP_READS` |
+| `meta` `parts` `ranges` | Every `RANGE_TASK` directory of the library, and how many there should be |
+| `adapter_config` | For the kit record in the metadata |
 | `chrom_sizes` | `selected.chrom.sizes` from `CHROMOSOME_SET` |
 
 </div>
@@ -263,7 +268,7 @@ the fragments those files count.
 | `params.mapq_threshold` | `10` | |
 | `params.count_trans_pairs` | `false` | As for the split |
 | `params.allow_one_dpm` | `false` | As for demultiplexing |
-| *(resources)* | | `process_high` |
+| *(resources)* | | `cpus = 2`, `memory = 8 GB` × attempt: it holds every fragment of the library to sort them. SLURM: `memory = 24 GB` × attempt |
 
 </div>
 

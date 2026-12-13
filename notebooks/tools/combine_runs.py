@@ -45,8 +45,11 @@ SEP = "|"
 
 def library_of(run):
     """The run's one library and the samples in it."""
-    bams = sorted((run / "outs").glob("*/bam/*.tagged.bam"))
-    libs = {b.name.split(".")[0] for b in bams}
+    # statistics/<library>__<modality>__<genome>.tagstats.yaml exists for every
+    # library, whether or not its tagged BAM was published.
+    stats = sorted((run / "statistics").glob("*.tagstats.yaml"))
+    libs = {"__".join(p.name[: -len(".tagstats.yaml")].split("__")[:-2]) for p in stats}
+    libs.discard("")
     if len(libs) != 1:
         sys.exit(f"{run}: expected one library, found {sorted(libs) or 'none'}")
     lib = libs.pop()

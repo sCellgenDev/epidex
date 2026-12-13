@@ -1794,7 +1794,41 @@ def test_depth_keys_merge_across_chunks(tmp_path: Path):
     assert row["unique_reads"] == 1     # one molecule seen in three chunks
 
 
-# ------------------------------------------------ contig-parallel passes --
+# ------------------------------------------------------ range-task passes --
+
+def _split_in_ranges(bam: Path, out: Path, modes, records: int = 2, chrom_sizes=None,
+                     bin_size=None, blacklist=None, only_chromosome_set=False,
+                     single_ligation=False) -> dict:
+    """Split ``bam`` as the pipeline does: one range task per few records, joined.
+
+    ``bam`` stands in for the library's chunks (one chunk), and no adapter
+    configuration means no duplicate ranking, so the split sees exactly the
+    reads of ``bam``. Each range runs in a directory of its own, as in a task.
+    """
+    from epidex.range_task import join_split, plan_ranges, run_range
+
+    work = Path(f"{out}.ranges")
+    work.mkdir(parents=True)
+    count = plan_ranges([str(bam)], str(work / "ranges.jsonl"), records)
+    sizes_path = None
+    if chrom_sizes is not None:
+        sizes_path = work / "chrom.sizes"
+        sizes_path.write_text("".join(f"{c}\t{n}\n" for c, n in chrom_sizes.items()))
+    options = {
+        "prefix": "lib", "modes": sorted(modes), "single_ligation": single_ligation,
+        "count_trans": True, "mapq": 0,
+        "chrom_sizes": str(sizes_path) if sizes_path else None,
+        "bin_size": bin_size, "blacklist": str(blacklist) if blacklist else None,
+        "only_chromosome_set": only_chromosome_set,
+    }
+    dirs = []
+    for k in range(count):
+        task = work / f"task_{k}"
+        task.mkdir()
+        dirs.append(run_range([str(bam)], str(work / "ranges.jsonl"), k, str(task),
+                              config=None, passes=["split"], options=options))
+    return join_split(dirs[::-1], str(out), expected=count)
+
 
 def _multi_contig_bam(path: Path):
     """A coordinate-sorted BAM whose largest contig is not its first.
@@ -1840,11 +1874,9 @@ def test_split_by_epitope_concatenates_in_header_order(tmp_path: Path):
     accepted the file -- it simply was not coordinate-sorted any more, which
     nothing downstream checks.
     """
-    from epidex.split_epitope import split_bam_parallel
-
     bam = _multi_contig_bam(tmp_path / "in.bam")
     out = tmp_path / "out"
-    split_bam_parallel(str(bam), out, "lib", {"all"}, mapq_threshold=0, processes=4)
+    _split_in_ranges(bam, out, {"all"})
 
     produced = sorted(out.glob("*.bam"))
     assert produced, "no output written"
@@ -1948,11 +1980,9 @@ def test_unmapped_stripe_does_not_take_a_whole_worker(tmp_path: Path):
 
 def test_split_by_epitope_many_contigs_stays_sorted(tmp_path: Path):
     """The header-order guarantee has to hold when contigs outnumber workers."""
-    from epidex.split_epitope import split_bam_parallel
-
     bam = _many_contig_bam(tmp_path / "many.bam", contigs=300)
     out = tmp_path / "out"
-    split_bam_parallel(str(bam), out, "lib", {"all"}, mapq_threshold=0, processes=4)
+    _split_in_ranges(bam, out, {"all"}, records=100)
 
     produced = sorted(out.glob("*.bam"))
     assert produced, "no output written"
@@ -1965,13 +1995,13 @@ def test_split_by_epitope_many_contigs_stays_sorted(tmp_path: Path):
     assert seen == [f"ctg{i:04d}" for i in range(300)], seen[:5]
 
 
-def test_split_by_epitope_parallel_matches_serial(tmp_path: Path):
-    from epidex.split_epitope import split_bam, split_bam_parallel
+def test_split_by_epitope_in_ranges_matches_serial(tmp_path: Path):
+    from epidex.split_epitope import split_bam
 
     bam = _multi_contig_bam(tmp_path / "in.bam")
     serial, parallel = tmp_path / "serial", tmp_path / "parallel"
     split_bam(str(bam), serial, "lib", {"all"}, mapq_threshold=0, threads=1)
-    split_bam_parallel(str(bam), parallel, "lib", {"all"}, mapq_threshold=0, processes=4)
+    _split_in_ranges(bam, parallel, {"all"})
 
     names = sorted(p.name for p in serial.glob("*.bam"))
     assert names and names == sorted(p.name for p in parallel.glob("*.bam"))
@@ -1984,38 +2014,20 @@ def test_split_by_epitope_parallel_matches_serial(tmp_path: Path):
 def test_split_counts_the_records_it_writes(tmp_path: Path):
     """The per-file counts are kept while writing, not read back afterwards,
     so they must equal what is actually in each finished file -- homotone
-    copies included, and summed correctly across the parallel shards."""
-    from epidex.split_epitope import split_bam, split_bam_parallel
+    copies included, and summed correctly across the range shards."""
+    from epidex.split_epitope import split_bam
 
     bam = _multi_contig_bam(tmp_path / "in.bam")
     for label, stats in (
         ("serial", split_bam(str(bam), tmp_path / "serial", "lib", {"all", "homotone"},
                              mapq_threshold=0, threads=1)),
-        ("parallel", split_bam_parallel(str(bam), tmp_path / "parallel", "lib",
-                                        {"all", "homotone"}, mapq_threshold=0, processes=4)),
+        ("parallel", _split_in_ranges(bam, tmp_path / "parallel", {"all", "homotone"})),
     ):
         written = {k[len("written>"):]: v for k, v in stats.items() if k.startswith("written>")}
         on_disk = {p.name: int(pysam.view("-c", str(p)).strip())
                    for p in (tmp_path / label).glob("*.bam")}
         assert written and written == on_disk, label
         assert not any(key.startswith("records>") for key in stats), label
-
-
-def test_readstats_parallel_matches_serial(tmp_path: Path):
-    """Per-region counters sum to the serial answer exactly, not approximately."""
-    from epidex.readstats import collect, collect_parallel
-
-    bam = _multi_contig_bam(tmp_path / "in.bam")
-    config_path = tmp_path / "adapter_config.txt"
-    config_path.write_text(CONFIG_TEXT)
-
-    serial, serial_fate = collect(str(bam), AdapterConfig.from_file(config_path), 0, threads=1)
-    parallel, parallel_fate = collect_parallel(str(bam), str(config_path), 0, processes=4)
-
-    assert serial.keys() == parallel.keys()
-    for key in serial:
-        assert dict(serial[key]) == dict(parallel[key]), key
-    assert serial_fate == parallel_fate and sum(serial_fate.values()) == 6
 
 
 TWO_DPM_CONFIG_TEXT = CONFIG_TEXT.replace(
@@ -2253,16 +2265,19 @@ def test_simulated_reads_skip_n_rich_windows(tmp_path: Path):
 # -------------------------------------------------------- cell whitelist --
 
 def _tally(tmp_path: Path, label: str, parallel: bool, modes=("all", "homotone"),
-           **kwargs) -> Path:
+           chrom_sizes=None, bin_size=None, blacklist=None) -> Path:
     """Split the multi-contig fixture and write its per-cell counts."""
-    from epidex.split_epitope import split_bam, split_bam_parallel, write_cell_counts
+    from epidex.split_epitope import split_bam, write_cell_counts
+    from epidex.tiles import MatrixFootprint
     bam = _multi_contig_bam(tmp_path / f"{label}.in.bam")
     if parallel:
-        stats = split_bam_parallel(str(bam), tmp_path / label, "lib", set(modes),
-                                   processes=4, tally_cells=True, **kwargs)
+        stats = _split_in_ranges(bam, tmp_path / label, set(modes), chrom_sizes=chrom_sizes,
+                                 bin_size=bin_size, blacklist=blacklist)
     else:
+        footprint = (MatrixFootprint(chrom_sizes, bin_size, blacklist)
+                     if chrom_sizes else None)
         stats = split_bam(str(bam), tmp_path / label, "lib", set(modes),
-                          threads=1, tally_cells=True, **kwargs)
+                          threads=1, tally_cells=True, footprint=footprint)
     table = tmp_path / f"{label}.cell_counts.tsv.gz"
     write_cell_counts(str(table), stats)
     return table
@@ -2272,14 +2287,13 @@ def test_cell_counts_place_every_count_where_the_matrix_would(tmp_path: Path):
     """The whitelist is decided on the counts the matrices hold: a count on a
     contig outside the chromosome set, or in a blacklisted bin, is tallied but
     set apart. The fixture has six homotone records, so twelve ligations."""
-    from epidex.tiles import MatrixFootprint
     blacklist = tmp_path / "bl.bed"
     blacklist.write_text("chr2\t300\t310\n")          # the bin holding chr2:300
-    footprint = MatrixFootprint({"chr1": 1_000, "chr2": 100_000}, 100, blacklist)
 
     for parallel in (False, True):
         label = "parallel" if parallel else "serial"
-        table = _tally(tmp_path, label, parallel, footprint=footprint)
+        table = _tally(tmp_path, label, parallel, chrom_sizes={"chr1": 1_000, "chr2": 100_000},
+                       bin_size=100, blacklist=blacklist)
         in_matrix, by_placement = read_cell_counts([str(table)])
         assert by_placement == {"matrix": 8, "blacklisted": 2, "off_chromosome_set": 2}, label
         assert in_matrix == {"s": 8}, label
@@ -2535,6 +2549,47 @@ def test_tile_matrix_zeroes_blacklisted_bins(tmp_path: Path):
     assert stats["bins_blacklisted"] == 1
     assert adata[:, "chr1:100-200"].X.sum() == 0
     assert adata.X.sum() == 1
+
+
+def test_blacklist_is_read_plain_gzipped_or_zipped(tmp_path: Path):
+    """A blacklist is used as downloaded: plain, gzip, bgzip or a zip holding
+    one BED (with or without a Mac's resource fork), all to the same intervals;
+    an archive it cannot pick from is an error naming what it holds."""
+    import subprocess
+    import zipfile
+    from epidex.tiles import read_blacklist
+    text = "track name=bl\nchr1\t100\t200\tHigh Signal Region\nchr2\t5\t9\n"
+    plain = tmp_path / "bl.bed"
+    plain.write_text(text)
+    expected = read_blacklist(plain)
+    assert expected == {"chr1": [(100, 200)], "chr2": [(5, 9)]}
+    gz = tmp_path / "bl.bed.gz"
+    gz.write_bytes(gzip.compress(text.encode()))
+    bgz = tmp_path / "bl.bgz.bed.gz"
+    subprocess.run(["bgzip", "-c", str(plain)], stdout=bgz.open("wb"), check=True)
+    named_plain = tmp_path / "mislabelled.bed.gz"   # told by its bytes, not its name
+    named_plain.write_text(text)
+    zipped = tmp_path / "bl.zip"
+    with zipfile.ZipFile(zipped, "w") as archive:
+        archive.writestr("hg38-blacklist.v2.bed", text)
+    mac = tmp_path / "mac.zip"
+    with zipfile.ZipFile(mac, "w") as archive:
+        archive.writestr("lists/", "")
+        archive.writestr("lists/hg38-blacklist.v2.bed", text)
+        archive.writestr("__MACOSX/lists/._hg38-blacklist.v2.bed", "fork")
+    for path in (gz, bgz, named_plain, zipped, mac):
+        assert read_blacklist(path) == expected, path.name
+    two = tmp_path / "two.zip"
+    with zipfile.ZipFile(two, "w") as archive:
+        archive.writestr("a.bed", text)
+        archive.writestr("b.bed", text)
+    with pytest.raises(ValueError, match="expected one .bed file in the zip archive, found a.bed, b.bed"):
+        read_blacklist(two)
+    inner = tmp_path / "inner.zip"
+    with zipfile.ZipFile(inner, "w") as archive:
+        archive.writestr("bl.bed.gz", gzip.compress(text.encode()))
+    with pytest.raises(ValueError, match="compressed inside the zip archive"):
+        read_blacklist(inner)
 
 
 def test_readthrough_is_derived_from_the_library_config(config):
@@ -2988,6 +3043,9 @@ class FakeRead:
 
     def __init__(self, contig, start):
         self.reference_name = contig
+        # The window compares ids, as the real record's name is a new string
+        # on every read; the name stands in for the id here.
+        self.reference_id = contig
         self.reference_start = start
         self.is_duplicate = False
         self.tags = {}
@@ -4585,3 +4643,395 @@ def test_sample_order_follows_the_workbook(tmp_path: Path):
 
     single = Workbook(path=tmp_path / "s.xlsx", summary={"Experiment": "BULK002"})
     assert sample_order(single) == ["BULK002"]
+
+
+# ------------------------------------------------- contigs cut into ranges --
+
+def _dense_library_bam(path: Path, fragments: int = 6000, length: int = 2_000_000,
+                       seed: int = 7) -> Path:
+    """One long contig of tagged single-cell fragments, many of them duplicated.
+
+    Dense enough that every duplicate window (10 kb) holds many fragments, so
+    a range cut anywhere falls among reads whose ranks depend on the reads
+    before it. Pairs, pairs whose copies disagree by a base on a cut site,
+    singles (mate unaligned) and reads without a cell barcode all occur, so
+    every path of the ranking crosses a cut.
+    """
+    rng = np.random.default_rng(seed)
+    header = pysam.AlignmentHeader.from_dict({
+        "HD": {"VN": "1.6", "SO": "coordinate"},
+        "SQ": [{"SN": "chr1", "LN": length}, {"SN": "chr2", "LN": 50_000}],
+    })
+    cells = ["lib|s1|O1|E1|T1", "lib|s1|O2|E1|T1", "lib|s2|O1|E2|T1"]
+    epitopes = ["H3K4me3_H3K4me3", "H3K4me3_H3K27ac", "H3K27ac_H3K4me3"]
+    records = []
+
+    def base(name, contig, start, cell, ep):
+        read = pysam.AlignedSegment(header)
+        read.query_name = name
+        read.reference_id = contig
+        read.reference_start = start
+        read.query_sequence = "A" * 100
+        read.query_qualities = [30] * 100
+        read.mapping_quality = 60
+        for tag, value in (("OK", 1), ("LB", "lib"), ("dt", "gDNA"), ("ep", ep),
+                           ("sm", cell.split("|")[1] if cell else "s1")):
+            read.set_tag(tag, value)
+        if cell is not None:
+            read.set_tag("CB", cell)
+            read.set_tag("BC", cell)
+        return read
+
+    for i in range(fragments):
+        contig = 0 if i < fragments - 50 else 1
+        start = int(rng.integers(0, (length if contig == 0 else 50_000) - 1_000))
+        size = int(rng.integers(150, 800))
+        cell = cells[int(rng.integers(len(cells)))] if rng.random() > 0.05 else None
+        ep = epitopes[int(rng.integers(len(epitopes)))]
+        single = rng.random() < 0.1
+        for copy in range(int(rng.integers(1, 4))):
+            name = f"f{i}c{copy}"
+            # A copy's cut site sometimes lands one base off.
+            jitter = int(rng.integers(0, 2)) if copy else 0
+            r1 = base(name, contig, start, cell, ep)
+            r1.cigarstring = "100M"
+            r1.is_paired = True
+            r1.is_read1 = True
+            r1.set_tag("DS", start + jitter)
+            r1.set_tag("cM", 1)
+            if single:
+                r1.mate_is_unmapped = True
+                r1.next_reference_id = contig
+                r1.next_reference_start = start
+                r2 = base(name, contig, start, cell, ep)
+                r2.is_unmapped = True
+                r2.is_paired = True
+                r2.is_read2 = True
+                r2.next_reference_id = contig
+                r2.next_reference_start = start
+                r2.set_tag("cM", 0)
+            else:
+                end = start + size
+                r1.next_reference_id = contig
+                r1.next_reference_start = end - 100
+                r1.mate_is_reverse = True
+                r1.template_length = size
+                r2 = base(name, contig, end - 100, cell, ep)
+                r2.cigarstring = "100M"
+                r2.is_paired = True
+                r2.is_read2 = True
+                r2.is_reverse = True
+                r2.next_reference_id = contig
+                r2.next_reference_start = start
+                r2.template_length = -size
+                # Off by a base on the other end too, independently: the pair
+                # key then differs between copies and only the span key joins
+                # them, which a mate ranked without its partner cannot see.
+                r2.set_tag("DS", end + (int(rng.integers(0, 2)) if copy else 0))
+                r2.set_tag("cM", 0)
+                for read in (r1, r2):
+                    read.is_proper_pair = True
+                    read.set_tag("fL", size)
+                    read.set_tag("mT", "cis")
+            records.extend((r1, r2))
+
+    unsorted = path.with_suffix(".unsorted.bam")
+    with pysam.AlignmentFile(str(unsorted), "wb", header=header) as out:
+        for read in records:
+            out.write(read)
+    pysam.sort("-o", str(path), str(unsorted))
+    pysam.index(str(path), "-c")
+    unsorted.unlink()
+    return path
+
+
+@pytest.fixture
+def ranged(monkeypatch):
+    """Probe every 10 kb, so a 2 Mb contig is cut into ranges like a chromosome is."""
+    import epidex.regions as regions
+    monkeypatch.setattr(regions, "PROBE_SPACING", 10_000)
+    return regions
+
+
+def test_plan_cuts_a_dominant_contig_into_ordered_ranges(tmp_path: Path, ranged):
+    bam = _dense_library_bam(tmp_path / "dense.bam")
+    regions = ranged.plan(str(bam), 4)
+    spans = [r for r in regions if r.span is not None]
+    assert len(spans) >= 8, [r.label for r in regions]
+    # The ranges tile chr1 in order, end to end.
+    assert spans[0].span[0] == 0 and spans[-1].span[1] == 2_000_000
+    assert all(a.span[1] == b.span[0] for a, b in zip(spans, spans[1:]))
+    assert [r.index for r in regions] == list(range(len(regions)))
+    # Every read is in exactly one region.
+    with pysam.AlignmentFile(str(bam)) as handle:
+        total = sum(1 for _ in handle.fetch(until_eof=True))
+        owned = [read.query_name + str(read.flag)
+                 for region in regions for read in ranged.iter_region(handle, region)]
+    assert len(owned) == len(set(owned)) == total
+
+
+def test_dedup_over_ranges_matches_whole_contigs(tmp_path: Path, ranged):
+    """Ranking a range with the reads around it must give the serial ranks.
+
+    The ranges here are a few times the duplicate window, the hardest case:
+    every cut lands among reads whose ranks depend on reads before it.
+    """
+    from epidex.tagger import dedup_bam
+
+    bam = _dense_library_bam(tmp_path / "dense.bam")
+    serial = dedup_bam(str(bam), str(tmp_path / "serial.bam"), deduplicate=True, processes=1)
+    parallel = dedup_bam(str(bam), str(tmp_path / "ranged.bam"), deduplicate=True,
+                         processes=4, threads=2)
+
+    with pysam.AlignmentFile(str(tmp_path / "serial.bam")) as a, \
+            pysam.AlignmentFile(str(tmp_path / "ranged.bam")) as b:
+        assert [r.to_string() for r in a] == [r.to_string() for r in b]
+    assert serial["overall_statistics"] == parallel["overall_statistics"]
+    duplicates = sum(count for key, count in serial["overall_statistics"]["lib_gDNA"].items()
+                     if key.endswith(">duplicate"))
+    assert duplicates > 1000, duplicates
+
+
+def test_unmapped_stripes_keep_file_order(tmp_path: Path):
+    """Stripes are contiguous runs of the unplaced reads, so joined in order
+    they are the file's own order however many there are. Interleaved stripes
+    made the tagged BAM's unplaced tail depend on the number of ranges."""
+    from epidex.regions import iter_region, plan
+
+    path = tmp_path / "unplaced.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": "chr1", "LN": 100_000}]}
+    with pysam.AlignmentFile(str(path), "wb", header=header) as out:
+        for i in range(400):
+            read = pysam.AlignedSegment(out.header)
+            read.query_name = f"m{i:04d}"
+            read.reference_id, read.reference_start = 0, i * 100
+            read.cigarstring, read.query_sequence = "10M", "ACGTACGTAC"
+            out.write(read)
+        for i in range(997):
+            read = pysam.AlignedSegment(out.header)
+            read.query_name = f"u{(i * 7919) % 997:04d}"
+            read.flag, read.reference_id, read.reference_start = 4, -1, -1
+            read.query_sequence = "ACGTACGTAC"
+            out.write(read)
+    pysam.index(str(path), "-c")
+
+    with pysam.AlignmentFile(str(path)) as handle:
+        expected = [r.query_name for r in handle.fetch("*")]
+    counts = set()
+    for units in (2, 5, 9, 16):
+        regions = plan(str(path), units, blocks_per_worker=1)
+        stripes = [r for r in regions if r.contigs is None]
+        counts.add(len(stripes))
+        with pysam.AlignmentFile(str(path)) as handle:
+            joined = [r.query_name for region in sorted(stripes, key=lambda r: r.index)
+                      for r in iter_region(handle, region)]
+        assert joined == expected, units
+    assert len(counts) > 2, counts
+
+
+def _chunked_library(tmp_path: Path, chunks: int = 4, unplaced: int = 40) -> list[str]:
+    """The dense library as TAG_CHUNK leaves it: sorted, indexed chunks.
+
+    Fragments are dealt to the chunks by name, both mates and every copy
+    together as a slice of the FASTQ would hold them, and each chunk ends
+    with reads that have no position at all, which a stripe has to place.
+    """
+    import zlib
+
+    dense = _dense_library_bam(tmp_path / "dense.bam")
+    paths = [tmp_path / f"lib.part_{i + 1:03d}.tags.bam" for i in range(chunks)]
+    with pysam.AlignmentFile(str(dense)) as source:
+        header = source.header
+        outs = [pysam.AlignmentFile(str(path), "wb", header=header) for path in paths]
+        for read in source.fetch(until_eof=True):
+            fragment = read.query_name.split("c")[0]
+            outs[zlib.crc32(fragment.encode()) % chunks].write(read)
+        for index, out in enumerate(outs):
+            for j in range(unplaced):
+                read = pysam.AlignedSegment(header)
+                read.query_name = f"u{index}_{j:03d}"
+                read.flag = 4
+                read.reference_id = read.reference_start = -1
+                read.query_sequence = "A" * 50
+                read.query_qualities = [30] * 50
+                for tag, value in (("OK", 1), ("LB", "lib"), ("dt", "gDNA"),
+                                   ("ep", "H3K4me3_H3K4me3"), ("sm", "s1")):
+                    read.set_tag(tag, value)
+                out.write(read)
+            out.close()
+    for path in paths:
+        pysam.index(str(path), "-c")
+    return [str(path) for path in paths]
+
+
+def _range_chain(tmp_path: Path, chunks: list[str], config_path: Path, records: int,
+                 sizes: Path, threads: int = 1) -> tuple[Path, int]:
+    """plan, one run per range in its own directory, as the pipeline does."""
+    from epidex.range_task import PASSES, plan_ranges, run_range
+
+    ranges = tmp_path / "ranges.jsonl"
+    count = plan_ranges(chunks[::-1], str(ranges), records)
+    options = {
+        "config": str(config_path), "prefix": "lib", "modes": ["all", "homotone"],
+        "single_ligation": False, "count_trans": True, "mapq": 0,
+        "chrom_sizes": str(sizes), "bin_size": 1000, "blacklist": None,
+        "only_chromosome_set": True,
+    }
+    root = tmp_path / "tasks"
+    for k in range(count):
+        task = root / f"task_{k}"
+        task.mkdir(parents=True)
+        # One range through the process pool, the rest inline. The chunks in
+        # the wrong order, as a task may stage them: their names set it.
+        run_range(chunks[::-1], str(ranges), k, str(task),
+                  config=AdapterConfig.from_file(config_path),
+                  passes=list(PASSES), options=options, keep_tagged_bam=True,
+                  threads=4 if k == 0 else threads)
+    return root, count
+
+
+def test_range_tasks_match_the_merged_library(tmp_path: Path, ranged):
+    """Plan, one run per range, the joins: what the pipeline runs after tagging,
+    against merging the chunks, ranking the merged library and running every
+    pass over it whole. The same read for read and count for count."""
+    import random
+
+    import yaml
+
+    from epidex.fragment_store import build_store
+    from epidex.profile import collect as profile_collect, write_od, write_rz
+    from epidex.range_task import join_fragments, join_split, join_stats, load_range
+    from epidex.readstats import collect, write_csv, write_fate_csv
+    from epidex.split_epitope import split_bam, write_cell_counts, write_statistics
+    from epidex.tagger import dedup_bam
+    from epidex.tiles import MatrixFootprint
+
+    chunks = _chunked_library(tmp_path)
+    config_path = tmp_path / "adapter_config.txt"
+    config_path.write_text(CONFIG_TEXT)
+    sizes = tmp_path / "chrom.sizes"
+    sizes.write_text("chr1\t2000000\nchr2\t50000\n")
+
+    root, count = _range_chain(tmp_path, chunks, config_path, 3000, sizes)
+    regions = [load_range(str(tmp_path / "ranges.jsonl"), k) for k in range(count)]
+    assert count > 4 and any(r.span for r in regions)
+    assert any(r.contigs is None for r in regions), "no stripe of the unplaced reads"
+    dirs = [str(d) for d in root.glob("task_*/range_*")]
+    random.Random(7).shuffle(dirs)
+
+    # --- the reference: one merged library, ranked and passed over whole
+    merged = tmp_path / "merged.bam"
+    pysam.merge("-f", "-o", str(merged), *chunks)
+    pysam.index(str(merged), "-c")
+    serial = tmp_path / "serial.bam"
+    serial_stats = dedup_bam(str(merged), str(serial), deduplicate=True, processes=1)
+
+    joined = tmp_path / "joined.bam"
+    pysam.cat("-o", str(joined), *[f"{d}/tagged.bam" for d in sorted(dirs, key=lambda d: Path(d).name)])
+    with pysam.AlignmentFile(str(serial)) as a, pysam.AlignmentFile(str(joined)) as b:
+        expected = [r.to_string() for r in a]
+        assert expected == [r.to_string() for r in b]
+    assert any(int(line.split("\t")[1]) & 1024 for line in expected), "nothing ranked"
+
+    # --- statistics
+    out = tmp_path / "joined"
+    out.mkdir()
+    result = join_stats(dirs, count, tagstats=str(out / "tagstats.yaml"),
+                        readstats=str(out / "readstats.csv"), read_fate=str(out / "fate.csv"),
+                        od_histogram=str(out / "od.csv"), motif_counts=str(out / "rz.csv"))
+    assert yaml.safe_load((out / "tagstats.yaml").read_text()) == {
+        "overall_statistics": serial_stats["overall_statistics"]} == result
+    rows, fate = collect(str(serial), AdapterConfig.from_file(config_path))
+    write_csv(rows, tmp_path / "readstats.csv")
+    write_fate_csv(fate, tmp_path / "fate.csv")
+    profile = profile_collect(str(serial))
+    write_od(profile, str(tmp_path / "od.csv"))
+    write_rz(profile, str(tmp_path / "rz.csv"))
+    for name in ("readstats.csv", "fate.csv", "od.csv", "rz.csv"):
+        assert (out / name).read_text() == (tmp_path / name).read_text(), name
+
+    # --- the epitope split
+    chrom_sizes = {"chr1": 2_000_000, "chr2": 50_000}
+    whole = split_bam(str(serial), tmp_path / "split", "lib", {"all", "homotone"},
+                      footprint=MatrixFootprint(chrom_sizes, 1000), tally_cells=True,
+                      keep_contigs=frozenset(chrom_sizes))
+    parts = join_split(dirs, str(out / "split"), expected=count)
+    names = sorted(p.name for p in (tmp_path / "split").glob("*.bam"))
+    assert names and names == sorted(p.name for p in (out / "split").glob("*.bam"))
+    for name in names:
+        with pysam.AlignmentFile(str(tmp_path / "split" / name)) as x, \
+                pysam.AlignmentFile(str(out / "split" / name)) as y:
+            assert [r.to_string() for r in x] == [r.to_string() for r in y], name
+        assert (out / "split" / f"{name}.csi").exists()
+    for stats, prefix in ((whole, tmp_path / "whole"), (parts, tmp_path / "parts")):
+        write_statistics(f"{prefix}.csv", stats)
+        write_cell_counts(f"{prefix}.cells.tsv.gz", stats)
+    assert Path(f"{tmp_path}/whole.csv").read_text() == Path(f"{tmp_path}/parts.csv").read_text()
+    assert gzip.open(f"{tmp_path}/whole.cells.tsv.gz").read() == \
+        gzip.open(f"{tmp_path}/parts.cells.tsv.gz").read()
+
+    # --- the fragment store
+    a, b = build_store(str(serial), chrom_sizes), join_fragments(dirs, chrom_sizes, count)
+    for key in a["columns"]:
+        assert a["columns"][key].tolist() == b["columns"][key].tolist(), key
+    assert a["stats"] == b["stats"] and a["barcodes"] == b["barcodes"]
+    assert a["stats"]["fragments"] > 1000
+
+
+def test_range_join_refuses_a_missing_range(tmp_path: Path):
+    from epidex.range_task import ordered_ranges
+
+    dirs = [str(tmp_path / f"range_{i:06d}") for i in range(3)]
+    assert [d.name for d in ordered_ranges(dirs[::-1], 3)] == [Path(d).name for d in dirs]
+    with pytest.raises(ValueError, match="expected 4 ranges"):
+        ordered_ranges(dirs, 4)
+
+
+def test_range_plan_keeps_a_small_library_whole(tmp_path: Path):
+    """One range is the whole library, merged with no region at all, so the
+    reads with no position are in it too."""
+    from epidex.range_task import load_range, plan_ranges, run_range
+    from epidex.tagger import dedup_bam
+
+    chunks = _chunked_library(tmp_path, chunks=2, unplaced=5)
+    config_path = tmp_path / "adapter_config.txt"
+    config_path.write_text(CONFIG_TEXT)
+    ranges = tmp_path / "ranges.jsonl"
+    assert plan_ranges(chunks, str(ranges), 10_000_000) == 1
+    assert load_range(str(ranges), 0) is None
+
+    out = run_range(chunks, str(ranges), 0, str(tmp_path / "task"),
+                    config=AdapterConfig.from_file(config_path), passes=[],
+                    keep_tagged_bam=True)
+    merged = tmp_path / "merged.bam"
+    pysam.merge("-f", "-o", str(merged), *chunks)
+    dedup_bam(str(merged), str(tmp_path / "serial.bam"), deduplicate=True)
+    with pysam.AlignmentFile(str(tmp_path / "serial.bam")) as a, \
+            pysam.AlignmentFile(f"{out}/tagged.bam") as b:
+        expected = [r.to_string() for r in a]
+        assert expected == [r.to_string() for r in b]
+    assert sum(1 for line in expected if line.split("\t")[2] == "*") == 10
+
+
+def test_range_plan_bounds_tasks_on_a_many_contig_assembly(tmp_path: Path):
+    """A 27k-contig assembly is not 27k tasks: the plan groups small contigs
+    into runs and caps a library at MAX_UNITS ranges. A run of many contigs
+    is merged out of the chunks by one BED of whole contigs."""
+    from epidex.range_task import load_range, plan_ranges, run_range
+    from epidex.regions import MAX_UNITS
+
+    bam = _many_contig_bam(tmp_path / "many.bam", contigs=3000)
+    ranges = tmp_path / "ranges.jsonl"
+    count = plan_ranges([str(bam)], str(ranges), 10)
+    assert 1 < count <= MAX_UNITS, count
+    regions = [load_range(str(ranges), k) for k in range(count)]
+    placed = [c for r in regions for c in r.contigs]
+    assert placed == [f"ctg{i:04d}" for i in range(3000)]
+    assert max(len(r.contigs) for r in regions) > 1
+
+    first = regions[0]
+    out = run_range([str(bam)], str(ranges), 0, str(tmp_path / "task"), config=None,
+                    passes=[], keep_tagged_bam=True)
+    with pysam.AlignmentFile(f"{out}/tagged.bam") as handle:
+        names = [read.query_name for read in handle]
+    assert names == [f"r{int(c[3:])}_{p}" for c in first.contigs for p in (100, 200, 300)]

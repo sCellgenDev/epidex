@@ -17,8 +17,8 @@ separate libraries joined on the cell barcode, and their barcode sets only
 partly overlap, so requiring a cell to pass in both would throw away most of
 the data rather than clean it up.
 
-The counts come from SPLIT_BY_EPITOPE, which tallies them per cell while it
-writes the 'all' BAMs (``--cell-counts``), rather than from reading those BAMs
+The counts come from the epitope split, which tallies them per cell while it
+writes the 'all' BAMs (``epidex-range join-split --cell-counts``), rather than from reading those BAMs
 back. That was 78.6M records re-read on one core for hg38 -- five minutes to
 recompute a number the split already had in hand. The tally also records where
 each count lands, and only counts the matrices will hold are compared with the

@@ -93,9 +93,7 @@ tornado_regions <- function(settings, label, bed, keep_chroms, min_width = 1, se
   out <- c(bare = paste0(stem, ".bare.bed"), chr = paste0(stem, ".chr.bed"))
   if (all(file.exists(out))) return(out)
 
-  lines <- grep("^(#|track|browser)", readLines(bed, warn = FALSE), value = TRUE, invert = TRUE)
-  f <- data.table::fread(text = paste(lines, collapse = "\n"), header = FALSE,
-                         sep = "\t", fill = TRUE, showProgress = FALSE)
+  f <- read_bed(bed)
   d <- data.table::data.table(chrom = bare_chrom(f[[1]]), start = as.integer(f[[2]]),
                               end = as.integer(f[[3]]))
   d$strand <- if (ncol(f) >= 6) as.character(f[[6]]) else "."

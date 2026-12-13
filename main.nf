@@ -145,8 +145,8 @@ workflow {
                  "are both empty, so every contig is included and the whole reference is used."
     }
 
-    if (!(params.merge_groups.toString().isInteger() && (params.merge_groups as int) >= 1)) {
-        error "--merge_groups must be a whole number of 1 or more (got ${params.merge_groups})"
+    if (!(params.range_records.toString().isLong() && (params.range_records as long) >= 1)) {
+        error "--range_records must be a whole number of 1 or more (got ${params.range_records})"
     }
 
     if (!(params.adapter_scan_reads.toString().isLong() && (params.adapter_scan_reads as long) >= 0)) {

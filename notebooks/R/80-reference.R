@@ -15,7 +15,8 @@
 #'   label            display name of the reference set
 #'   epitope          the epitope it is compared against; blank for a set that
 #'                    is not one epitope (genome features, expressed genes)
-#'   bam, bed, bigwig paths; blank where not available
+#'   bam, bed, bigwig paths; blank where not available. A bed may be plain,
+#'                    gzipped (.gz) or a .zip holding one BED
 #'   anchor           how the tornado plots place the `bed` regions: `center`,
 #'                    `start` (strand-aware, e.g. a TSS) or `scale` (scaled to
 #'                    a common body length, for genes and domains)
@@ -201,10 +202,10 @@ in_container <- function() {
 #' compares in; `match_contigs()` puts a query back into whatever naming a
 #' particular bigWig uses.
 load_peaks <- function(path, keep_chroms = NULL) {
-  d <- data.table::fread(path, header = FALSE, showProgress = FALSE,
-                         select = 1:3, col.names = c("chrom", "start", "end"))
-  gr <- GenomicRanges::GRanges(bare_chrom(as.character(d$chrom)),
-                               IRanges::IRanges(d$start + 1L, d$end))
+  d <- read_bed(path)
+  if (!nrow(d)) return(GenomicRanges::GRanges())
+  gr <- GenomicRanges::GRanges(bare_chrom(as.character(d[[1]])),
+                               IRanges::IRanges(as.integer(d[[2]]) + 1L, as.integer(d[[3]])))
   if (!is.null(keep_chroms)) {
     gr <- gr[as.character(GenomicRanges::seqnames(gr)) %in% bare_chrom(keep_chroms)]
   }

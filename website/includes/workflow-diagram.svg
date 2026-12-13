@@ -1,5 +1,5 @@
 <svg class="metro-map" viewBox="0 0 1040 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="metro-title">
-<title id="metro-title">epidex workflow: gDNA and cDNA reads are split into chunks, demultiplexed, optionally split by genome, trimmed, aligned, tagged, merged and deduplicated, split by epitope, and turned into coverage tracks, fragment files, matrices, a MuData file and an optional QC report.</title>
+<title id="metro-title">epidex workflow: gDNA and cDNA reads are split into chunks, demultiplexed, optionally split by genome, trimmed, aligned and tagged, deduplicated and split by epitope one range at a time, and turned into coverage tracks, fragment files, matrices, a MuData file and an optional QC report.</title>
 <rect class="box ref" x="12" y="340" width="104" height="40" rx="11"/>
 <text class="lbl" x="64.0" y="358" text-anchor="middle">Workbook</text>
 <text class="sub" x="64.0" y="372" text-anchor="middle">wells, DPMs</text>
@@ -37,8 +37,8 @@
 <rect class="stn" x="570.0" y="261" width="16" height="38" rx="8.0"/>
 <line class="arw" x1="578" y1="301" x2="578" y2="310"/>
 <path class="arh" d="M574.5 309 L578 315 L581.5 309 Z"/>
-<text class="out" x="578" y="328" text-anchor="middle">tagged</text>
-<text class="out" x="578" y="340" text-anchor="middle">BAM</text>
+<text class="out" x="578" y="328" text-anchor="middle">tagged BAM</text>
+<text class="out" x="578" y="340" text-anchor="middle">opt-in</text>
 <circle class="stn" cx="648" cy="280" r="5"/>
 <line class="arw" x1="648" y1="289" x2="648" y2="298"/>
 <path class="arh" d="M644.5 297 L648 303 L651.5 297 Z"/>
@@ -82,8 +82,8 @@
 <rect class="stn" x="570.0" y="131" width="16" height="38" rx="8.0"/>
 <line class="arw" x1="578" y1="171" x2="578" y2="180"/>
 <path class="arh" d="M574.5 179 L578 185 L581.5 179 Z"/>
-<text class="out" x="578" y="198" text-anchor="middle">tagged</text>
-<text class="out" x="578" y="210" text-anchor="middle">BAM</text>
+<text class="out" x="578" y="198" text-anchor="middle">tagged BAM</text>
+<text class="out" x="578" y="210" text-anchor="middle">opt-in</text>
 <circle class="stn" cx="648" cy="150" r="5"/>
 <line class="arw" x1="648" y1="159" x2="648" y2="168"/>
 <path class="arh" d="M644.5 167 L648 173 L651.5 167 Z"/>
@@ -123,7 +123,7 @@
 <text class="lbl" transform="translate(396 124) rotate(-35)">Align</text>
 <text class="lbl" transform="translate(456 124) rotate(-35)">Cis rescue</text>
 <text class="lbl" transform="translate(516 124) rotate(-35)">Tag</text>
-<text class="lbl" transform="translate(574 118) rotate(-35)">Merge, deduplicate</text>
+<text class="lbl" transform="translate(574 118) rotate(-35)">Rank duplicates</text>
 <text class="lbl" transform="translate(646 138) rotate(-35)">Split by epitope</text>
 <text class="lbl" transform="translate(706 138) rotate(-35)">Coverage</text>
 <text class="lbl" transform="translate(766 138) rotate(-35)">Fragments</text>

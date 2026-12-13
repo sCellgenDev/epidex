@@ -163,7 +163,7 @@ every later run. UCSC (`chr1`) and Ensembl (`1`) contig names both work
 ([Configuration options](configuration.md#contig-naming-ucsc-or-ensembl-either-way)).
 
 Each genome directory must hold **exactly one** FASTA, **at most one** GTF (or GFF3) and
-**at most one** `*blacklist*.bed[.gz]`. Two candidates is an error that names
+**at most one** `*blacklist*.bed[.gz]` (or `*blacklist*.zip` holding one `.bed`). Two candidates is an error that names
 them, not a guess. To add a genome, add a directory.
 
 === "Download from Ensembl"

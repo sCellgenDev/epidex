@@ -5,8 +5,8 @@
 ├── outs/
 │   └── <genome>/                     hg38, mm10, ... one directory per reference
 │       ├── bam/
-│       │   ├── <library>.gDNA.tagged.bam(+.csi)
-│       │   ├── <library>.cDNA.tagged.bam(+.csi)
+│       │   ├── <library>.gDNA.tagged.bam(+.csi)   make_tagged_bam (off by default)
+│       │   ├── <library>.cDNA.tagged.bam(+.csi)   make_tagged_bam
 │       │   └── split/                split_outputs = true (the default)
 │       ├── bigwig/                   make_bigwigs; plus the mappability track
 │       ├── cells/                    the cell whitelists
@@ -57,7 +57,7 @@
 ```
 
 The genome and the modality are carried by the path or by a dotted qualifier on
-the merged BAMs — never repeated as filename fields. Derived files are named:
+the tagged BAMs — never repeated as filename fields. Derived files are named:
 
 ```
 <experiment>__<sample>__<epitope>__<ligation>.<ext>
@@ -82,11 +82,14 @@ position and `all` as its ligation, giving e.g.
 
 ## The main outputs
 
-**`bam/<library>.<modality>.tagged.bam`** — every read of the library routed
-to this reference, aligned or not, with cut site, epitope, sample, mate
-topology and fragment length in its tags, and duplicates marked. Indexed as
-`.csi` by default (`bam_index`). This is the file everything else is derived
-from and the one to keep.
+**`bam/<library>.<modality>.tagged.bam`** (`make_tagged_bam`, off by default)
+— every read of the library routed to this reference, aligned or not, with cut
+site, epitope, sample, mate topology and fragment length in its tags, and
+duplicates marked. Indexed as `.csi` by default (`bam_index`). Everything else
+is made from the same reads, one range of the library at a time, so nothing
+waits for this file and it is only written when asked for: it is the one to
+keep when you want every read, the ones the split drops included. The split
+BAMs below carry the same tags.
 
 Notable tags:
 
@@ -396,8 +399,8 @@ One line per *ligation*, so a homotone fragment appears twice in its epitope's
 
 **`outs/<genome>/stores/<library>.fragments.parquet`** and **`<library>.cells.parquet`**
 (`make_fragment_store`, off by default) — the fragment store: every fragment of a library once,
-whatever its epitopes, one file per library and genome with all samples. Read
-from the tagged BAM with the epitope split's filters and the same interval as
+whatever its epitopes, one file per library and genome with all samples. Taken
+from the deduplicated reads with the epitope split's filters and the same interval as
 the fragment files, so its rows are exactly the fragments those files count.
 Single-cell gDNA only. zstd Parquet, sorted by `chrom`, `start`, `end`, `cell`.
 
@@ -440,8 +443,8 @@ than zero. See
 | File | |
 |---|---|
 | `*.tagstats.yaml` | Per library, modality and reference: reads in, cut sites assigned, rejection reasons |
-| `*.readstats.csv` | Per-barcode read statistics, from the merged tagged BAM only. The epitope-split BAMs duplicate homotone reads by design, so counting those would double the rows. Columns: `sample`, `barcode` (the cell barcode as in `CB`, `196294339`; in bulk the Round 3 tag alone, `308`; before 0.3.0 the round tags in read order, Round 3 first), `well` (of the Round 1 tag; `.` without a plate, and in cDNA), `epitope1`, `epitope2`, `total_reads`, `mapped_reads`, `valid_reads`, `unique_reads` — `mapped` sits between `total` and `valid` so the gap between them can be attributed to alignment rather than to QC. Every column counts fragments: in paired-end mode one record per pair (R1, or R2 when only R2 aligned), so the numbers mean the same in every read mode. Per epitope, a fragment counts once for each end naming that epitope, which is ligations |
-| `read_fate/*.read_fate.csv` | Every fragment of the merged tagged BAM, failed ones included, by where it stopped. Columns: `sample`, `epitope1`, `epitope2`, `barcode` (`complete`, `dpm1_missing`, `dpm2_missing`, `no_dpm`, `cell_barcode_incomplete` — the cell barcode and LIGTAG decide first), `outcome` (the first test failed, in pipeline order: the barcode, `unmapped`, the tagger's `RR`, `below_mapq`; else `duplicate` or `pass`), `topology` (`cis`, `trans`, `single`, `rescued`; empty in single-end modes), `fragments`. The reports draw the read-fate figure from it. On the two-genome library the `pass` fragments outside trans pairs equal the split's `unique_reads` exactly |
+| `*.readstats.csv` | Per-barcode read statistics, over the whole deduplicated library (every read once), never the split BAMs. The epitope-split BAMs duplicate homotone reads by design, so counting those would double the rows. Columns: `sample`, `barcode` (the cell barcode as in `CB`, `196294339`; in bulk the Round 3 tag alone, `308`; before 0.3.0 the round tags in read order, Round 3 first), `well` (of the Round 1 tag; `.` without a plate, and in cDNA), `epitope1`, `epitope2`, `total_reads`, `mapped_reads`, `valid_reads`, `unique_reads` — `mapped` sits between `total` and `valid` so the gap between them can be attributed to alignment rather than to QC. Every column counts fragments: in paired-end mode one record per pair (R1, or R2 when only R2 aligned), so the numbers mean the same in every read mode. Per epitope, a fragment counts once for each end naming that epitope, which is ligations |
+| `read_fate/*.read_fate.csv` | Every fragment of the library, failed ones included, by where it stopped. Columns: `sample`, `epitope1`, `epitope2`, `barcode` (`complete`, `dpm1_missing`, `dpm2_missing`, `no_dpm`, `cell_barcode_incomplete` — the cell barcode and LIGTAG decide first), `outcome` (the first test failed, in pipeline order: the barcode, `unmapped`, the tagger's `RR`, `below_mapq`; else `duplicate` or `pass`), `topology` (`cis`, `trans`, `single`, `rescued`; empty in single-end modes), `fragments`. The reports draw the read-fate figure from it. On the two-genome library the `pass` fragments outside trans pairs equal the split's `unique_reads` exactly |
 | `demultiplexing/` | Barcode resolution rates, summed over the library's chunks |
 | `library_depth/` | Saturation curve: library percentage against duplication rate, keyed on **(R1 start, cell)** — see [configuration.md](configuration.md#library-saturation) for why the cell matters |
 | `fragment_lengths/` | Three things: `fragment_lengths`, the measured histogram (concordant same-contig pairs only); `statistics`, its mean, median, quartiles and size classes, `null` in single-end mode where no fragment length is measurable; and `in_silico_digest`, the same summary for a complete digest of the reference with the configured motifs. Observed well above in-silico means under-digestion; below it means the long fragments were lost in cleanup |
@@ -453,7 +456,7 @@ than zero. See
 | `*.mappability.yaml` | With `mappability = true`: summary of the per-bin mappability track, per reference |
 | `split_by_epitope/` | CSV, long format: `metric` is `unique_reads` for a written output BAM, or `rejected>...` for reads written nowhere. Rejections name their reason and carry the tagger's own `RR` through (`qcfail>no_motif_nearby`), and are attributed as far as the sample and epitope pair the read carried -- not to a ligation mode, which a rejected read never had. Run totals and the rejection breakdown are `#` comment lines above the header. Read it with `pd.read_csv(..., comment='#')` |
 | `cells/<genome>/` | Which barcodes passed the whitelist thresholds, per modality (`<experiment>.epi.cells.yaml`, `.rna.cells.yaml`), and every barcode's counts (`*.cell_counts.tsv.gz`). Under the genome, because the whitelist is named for the experiment and the modality only, so a two-reference run would otherwise write the same filename twice. The barcodes themselves are `outs/<genome>/cells/<experiment>.{epi,rna}.cells.txt` |
-| `chemistry/` | Two long-format CSVs from one scan of the tagged BAM — see below |
+| `chemistry/` | Two long-format CSVs over the deduplicated library — see below |
 | `fragments/*.fragment_store.yaml` | The fragment store's counters: `reads` in the BAM, `fragments` written, `cells`, and the fragments left out for `no_epitope`, `no_barcode` and `no_fragment_length` |
 | `matrices/`, `fragments/` | One CSV per experiment, modality and reference: `experiment, modality, genome, sample, epitope, ligation_mode, name`, then the counters. One row per written matrix or fragment file — see below |
 | `loom/<genome>/` | Shape and cell counts of the merged looms, and of the per-sample looms with `split_outputs`, per reference |
@@ -467,7 +470,7 @@ every epitope and sample of the experiment, reach `min_gdna_counts_per_cell`
 One fixed threshold for every sample: a data-driven cell call belongs
 downstream, and the table below is its input.
 
-The counts are tallied by SPLIT_BY_EPITOPE while it writes the `all` BAMs, one
+The counts are tallied by the epitope split while it writes the `all` BAMs, one
 row per cell, sample, epitope and **placement**:
 
 | placement | the count is |
@@ -513,7 +516,7 @@ name the cell.
 ### `chemistry/`: did the digest and the ligation work?
 
 Written when `make_library_profile` is on (the default), one set per genome and
-modality, from a single pass over the merged tagged BAM. Both are
+modality, counted over the deduplicated library. Both are
 long-format — one row per combination with the count last — so a library total
 is a `groupby` rather than a separate file, and every level the tables support
 (genome, sample, epitope) is a column rather than a directory.

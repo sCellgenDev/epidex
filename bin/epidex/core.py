@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import gzip
+import io
 import re
+import zipfile
 from collections.abc import Iterable
 
 MODALITIES = ("gDNA", "cDNA", "gDNA_negative_control")
@@ -195,6 +198,43 @@ def contig_alias(name: str, known: Iterable[str]) -> str:
         if candidate in known:
             return candidate
     return name
+
+
+def open_bed(path) -> io.TextIOBase:
+    """A BED file opened as text: plain, gzip or bgzip, or a ``.zip`` holding one.
+
+    Compression is told from the file's first bytes rather than its name, as R's
+    ``file()`` does in the report (notebooks/R/10-io.R, read_bed_lines), and a
+    zip archive's BED is picked by the same rule as there.
+    """
+    path = str(path)
+    if path.lower().endswith(".zip"):
+        archive = zipfile.ZipFile(path)
+        try:
+            member = archive.open(zip_bed_member(path, archive.namelist()))
+        finally:
+            # The member keeps the archive's file open until it is closed itself.
+            archive.close()
+        return io.TextIOWrapper(member, encoding="utf-8")
+    with open(path, "rb") as probe:
+        gzipped = probe.read(2) == b"\x1f\x8b"
+    return gzip.open(path, "rt", encoding="utf-8") if gzipped else open(path, encoding="utf-8")
+
+
+def zip_bed_member(path: str, names: Iterable[str]) -> str:
+    """The BED inside a zip archive: its one ``.bed`` member, or its only file."""
+    # Directories, and the resource forks a Mac adds to an archive it makes.
+    members = [n for n in names
+               if not n.endswith("/") and not re.search(r"(^|/)(__MACOSX/|\._)", n)]
+    beds = [n for n in members if n.lower().endswith(".bed")]
+    pick = beds if len(beds) == 1 else members if len(members) == 1 else []
+    if not pick:
+        raise ValueError(f"{path}: expected one .bed file in the zip archive, found "
+                         f"{', '.join(members) or 'nothing'}")
+    if re.search(r"\.(gz|bgz|bz2|xz|zip)$", pick[0], re.IGNORECASE):
+        raise ValueError(f"{path}: {pick[0]} is compressed inside the zip archive; "
+                         "give the .bed or .bed.gz itself")
+    return pick[0]
 
 
 def naming_style(names: Iterable[str]) -> str:

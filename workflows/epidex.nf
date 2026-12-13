@@ -1,16 +1,18 @@
-include { SEQKIT_SPLIT          } from '../modules/seqkit_split'
+include { SPLIT_FASTQ           } from '../modules/split_fastq'
 include { DEMUX                 } from '../modules/demux'
 include { CUTADAPT              } from '../modules/cutadapt'
 include { MINIMAP2_ALIGN        } from '../modules/minimap2_align'
 include { RESCUE_CIS            } from '../modules/rescue_cis'
-include { LIBRARY_PROFILE       } from '../modules/library_profile'
 include { DIGEST_HISTOGRAM      } from '../modules/digest_histogram'
 include { RUN_MANIFEST          } from '../modules/run_manifest'
 include { TAG_CHUNK             } from '../modules/tag_chunk'
-include { DEDUP_READS           } from '../modules/dedup_reads'
+include { RANGE_PLAN            } from '../modules/ranges'
+include { RANGE_TASK            } from '../modules/ranges'
+include { JOIN_EPITOPE_BAMS     } from '../modules/ranges'
+include { JOIN_STATS            } from '../modules/ranges'
+include { JOIN_FRAGMENT_STORE   } from '../modules/ranges'
+include { JOIN_TAGGED_BAM       } from '../modules/ranges'
 include { COLLECT_VERSIONS      } from '../modules/collect_versions'
-include { SAMTOOLS_MERGE_GROUP  } from '../modules/samtools_merge'
-include { SAMTOOLS_MERGE_CONCAT } from '../modules/samtools_merge'
 include { BGZIP_FASTA           } from '../modules/prepare_genome'
 include { GFF_TO_GTF            } from '../modules/prepare_genome'
 include { MINIMAP2_INDEX        } from '../modules/prepare_genome'
@@ -33,10 +35,8 @@ include { SPLIT_BY_SPECIES      } from '../modules/split_by_species'
 include { BARNYARD_CALL         } from '../modules/barnyard'
 include { MERGE_STATS as MERGE_SPECIES_STATS } from '../modules/merge_stats'
 include { CHROMOSOME_SET        } from '../modules/prepare_genome'
-include { SPLIT_BY_EPITOPE      } from '../modules/split_by_epitope'
 include { BAM_COVERAGE          } from '../modules/bam_coverage'
 include { FRAGMENTS             } from '../modules/fragments'
-include { FRAGMENT_STORE        } from '../modules/fragment_store'
 include { TILES                 } from '../modules/tiles'
 include { MUDATA                } from '../modules/mudata'
 include { GENE_MATRIX           } from '../modules/gene_matrix'
@@ -46,7 +46,6 @@ include { LOOM_EPITOPES         } from '../modules/merged_loom'
 include { LOOM_RNA              } from '../modules/merged_loom'
 include { LOOM_EPITOPES_PER_SAMPLE } from '../modules/merged_loom'
 include { LOOM_RNA_PER_SAMPLE      } from '../modules/merged_loom'
-include { READSTATS             } from '../modules/readstats'
 include { LIBRARY_DEPTH         } from '../modules/library_depth'
 include { ADAPTER_SCAN          } from '../modules/adapter_scan'
 
@@ -323,7 +322,7 @@ workflow EPIDEX {
     }
 
     //
-    // Split into chunks. seqkit split2 keeps mates in lockstep and names them
+    // Split into chunks. SPLIT_FASTQ keeps mates in lockstep and names them
     // with a shared .part_NNN suffix, so pairing is recovered from that index
     // rather than by sorting a flat file list and cutting it in half.
     //
@@ -332,16 +331,16 @@ workflow EPIDEX {
     // library or floods the final merge with thousands of tiny BAMs on a small
     // one. See Sizing.chunkSize for the estimator.
     // A library sequenced on several lanes is split as one stream, lane after
-    // lane, so its chunks are numbered as one library's (see SEQKIT_SPLIT).
+    // lane, so its chunks are numbered as one library's (see SPLIT_FASTQ).
     ch_reads = ch_samplesheet.map { meta, _config, reads ->
         [ meta, reads[0], reads[1],
           params.chunk_size ?: Sizing.chunkSize(reads[0].collect { fastq -> fastq.size() }.sum()) ]
     }
-    SEQKIT_SPLIT(ch_reads)
+    SPLIT_FASTQ(ch_reads)
 
     // The chunk count rides on every chunk, so each later gather over a
     // library's chunks knows when it has all of them (gatherWhenComplete).
-    ch_chunks = SEQKIT_SPLIT.out.reads
+    ch_chunks = SPLIT_FASTQ.out.reads
         .map { meta, files -> [ meta + [ chunks: files.size().intdiv(2) ], files ] }
         .transpose()
         .map { meta, chunk ->
@@ -729,9 +728,9 @@ workflow EPIDEX {
 
     // Every chunk yields a BAM for every route -- SPLIT_BY_GENOME writes each
     // route's file even when it is empty, SPLIT_BY_SPECIES each member's -- so
-    // a genome's merge is complete at chunks x routes feeding it, whatever the
-    // other genomes are still doing.
-    ch_to_merge = gatherWhenComplete(
+    // a genome's library is complete at chunks x routes feeding it, whatever
+    // the other genomes are still doing.
+    ch_library_chunks = gatherWhenComplete(
         TAG_CHUNK.out.bam,
         { meta ->
             meta.subMap('sample', 'library', 'modality', 'experiment', 'genome', 'single_cell', 'libraries') +
@@ -739,75 +738,121 @@ workflow EPIDEX {
                   stem: "${meta.library}__${meta.modality}__${meta.genome}".toString() ] },
         { meta -> meta.chunks * (meta.feeds ?: 1) })
 
-    // The merge runs as params.merge_groups tasks per library and genome, each
-    // over a group of whole contigs, plus one for the reads with no position;
-    // SAMTOOLS_MERGE_CONCAT joins them in header order. Every group task reads
-    // all the chunks' indexes and works out the same partition, so the number
-    // of tasks is fixed and no planning step is needed (modules/samtools_merge).
-    def merge_groups = (1..(params.merge_groups as int)).collect { k -> String.format('%03d', k) } + ['unplaced']
-    SAMTOOLS_MERGE_GROUP(ch_to_merge.combine(channel.fromList(merge_groups)))
-    ch_merge_pieces = gatherWhenComplete(
-        SAMTOOLS_MERGE_GROUP.out.piece, { meta -> meta }, { _meta -> merge_groups.size() })
-    SAMTOOLS_MERGE_CONCAT(ch_merge_pieces)
-
-    // ch_to_merge groups the per-chunk BAMs under the merged BAM's own key, so
-    // the chunks, and then the group pieces, go as soon as the join lands.
-    sweep(ch_to_merge, SAMTOOLS_MERGE_CONCAT.out.bam)
-    sweep(ch_merge_pieces, SAMTOOLS_MERGE_CONCAT.out.bam)
-
-    //
-    // Duplicate ranking: the one part of tagging that needs the whole library
-    // in a single coordinate-sorted stream, because two reads are the same
-    // molecule only if nothing between them says otherwise and "between"
-    // spans chunks. Everything else was already decided per chunk.
-    //
-    // The per-chunk fragment-length histograms come along to be summed here,
-    // so the published file still covers the whole library.
+    // The per-chunk fragment-length histograms, summed by JOIN_STATS: a pair
+    // is measured where its mates were still side by side.
     ch_fragment_length_parts = gatherWhenComplete(
         TAG_CHUNK.out.fragment_lengths,
         { meta -> "${meta.origin}.${meta.genome}".toString() },
         { meta -> meta.chunks * (meta.feeds ?: 1) })
 
-    ch_dedup_in = SAMTOOLS_MERGE_CONCAT.out.bam
-        .map { meta, bam, index -> [meta.id, meta, bam, index] }
-        .join(ch_fragment_length_parts)
-        // The adapter configuration decides whether the library is
-        // deduplicated at all, and it is the same source tagging used when it
-        // was one pass -- deriving it from anything else could drift.
-        .map { _id, meta, bam, index, parts ->
-            ["${meta.sample}_${meta.modality}", meta, bam, index, parts] }
+    //
+    // From the chunks to every per-read output, one range of the library per
+    // task (modules/ranges): RANGE_PLAN cuts the library into ranges, each
+    // RANGE_TASK merges its range out of the chunks, ranks the duplicates --
+    // the one step that needs the library in a single sorted stream -- and
+    // runs the epitope split and the per-read statistics over the result;
+    // the joins put the ranges back together. There is no merged library BAM
+    // on the way.
+    //
+    // The adapter configuration decides whether the library is deduplicated
+    // at all: the same source tagging used.
+    ch_range_in = ch_library_chunks
+        .map { meta, bams, indexes -> ["${meta.sample}_${meta.modality}", meta, bams, indexes] }
         .combine(ch_samplesheet.map { meta, config, _reads -> ["${meta.id}", config] }, by: 0)
-        .map { _key, meta, bam, index, parts, config -> [meta.genome, meta, bam, index, config, parts] }
-        // The cut-site cache comes along so the fragment-length file can say
-        // what a complete digest of this reference would have given, beside
-        // what the library actually did.
-        .combine(ch_cut_sites_by_genome, by: 0)
-        .map { _genome, meta, bam, index, config, parts, cut_sites ->
-            [meta, bam, index, config, cut_sites, parts] }
+        .map { _key, meta, bams, indexes, config -> [meta.genome, meta, bams, indexes, config] }
+        .combine(CHROMOSOME_SET.out.chrom_sizes, by: 0)
+        .combine(ch_blacklist_by_genome, by: 0)
+        .map { _genome, meta, bams, indexes, config, sizes, blacklist ->
+            [meta.id, meta, bams, indexes, config, sizes, blacklist] }
 
-    DEDUP_READS(ch_dedup_in)
-
-    // The merged BAM is an intermediate: what is published is the tagged one.
-    sweep(SAMTOOLS_MERGE_CONCAT.out.bam, DEDUP_READS.out.bam)
-
-    //
-    // Split the merged tagged BAM into one BAM per sample and epitope. cDNA has
-    // no antibody target, so it is split by sample alone and labelled with the
-    // modality in the epitope field: <experiment>__<sample>__RNA__all.bam.
-    //
-    // The tile matrices' chromosome set and blacklist travel with it so the
-    // per-cell tally it keeps marks which counts a matrix will hold.
-    SPLIT_BY_EPITOPE(
-        DEDUP_READS.out.bam
-            .map { meta, bam, index -> [meta.genome, meta, bam, index] }
-            .combine(CHROMOSOME_SET.out.chrom_sizes, by: 0)
-            .combine(ch_blacklist_by_genome, by: 0)
-            .map { _genome, meta, bam, index, sizes, blacklist -> [meta, bam, index, sizes, blacklist] }
+    RANGE_PLAN(ch_library_chunks)
+    ch_ranges = RANGE_PLAN.out.ranges
+        .map { meta, ranges, count -> [meta.id, ranges, count.trim() as int] }
+    RANGE_TASK(
+        ch_ranges
+            .flatMap { id, ranges, count -> (0..<count).collect { k -> [id, ranges, k] } }
+            .combine(ch_range_in, by: 0)
+            .map { _id, ranges, k, meta, bams, indexes, config, sizes, blacklist ->
+                [meta, bams, indexes, config, ranges, k, sizes, blacklist] }
     )
+    // Each library's ranges are released the moment the last of them is in,
+    // however far the other libraries have got.
+    ch_range_parts = gatherWhenComplete(
+        RANGE_TASK.out.part.map { meta, part -> [meta.id, part] }
+            .combine(ch_ranges.map { id, _ranges, count -> [id, count] }, by: 0)
+            .map { id, part, count -> [[id: id, ranges: count], part] },
+        { key -> key },
+        { key -> key.ranges })
+    ch_library_parts = ch_range_in
+        .map { id, meta, _bams, _indexes, config, sizes, _blacklist -> [id, meta, config, sizes] }
+        .join(ch_range_parts.map { key, parts -> [key.id, parts, key.ranges] })
+        .map { _id, meta, config, sizes, parts, count -> [meta, parts, count, config, sizes] }
+
+    // The chunks have been read by every range once the ranges are all in.
+    sweep(ch_library_chunks, ch_library_parts)
+
+    //
+    // Split into one BAM per sample and epitope. cDNA has no antibody target,
+    // so it is split by sample alone and labelled with the modality in the
+    // epitope field: <experiment>__<sample>__RNA__all.bam.
+    //
+    JOIN_EPITOPE_BAMS(ch_library_parts.map { meta, parts, count, _config, _sizes -> [meta, parts, count] })
+
+    // The library's statistics, each the sum of its ranges': the ranking
+    // statistics, the fragment lengths (from the chunks), and the per-barcode
+    // read statistics and library profile when they are made.
+    JOIN_STATS(
+        ch_library_parts
+            .map { meta, parts, count, _config, _sizes -> [meta.genome, meta, parts, count] }
+            .combine(ch_cut_sites_by_genome, by: 0)
+            .map { _genome, meta, parts, count, cut_sites -> [meta.id, meta, parts, count, cut_sites] }
+            .join(ch_fragment_length_parts)
+            .map { _id, meta, parts, count, cut_sites, lengths -> [meta, parts, count, cut_sites, lengths] }
+    )
+
+    // The deduplicated library BAM, opt-in: a leaf nothing downstream waits
+    // for, concatenated from the ranges' own.
+    if (Flags.on(params.make_tagged_bam)) {
+        JOIN_TAGGED_BAM(ch_library_parts.map { meta, parts, count, _config, _sizes -> [meta, parts, count] })
+        ch_tagged_bam = JOIN_TAGGED_BAM.out.bam
+    }
+    else {
+        ch_tagged_bam = channel.empty()
+    }
+
+    //
+    // The fragment store: every fragment of a library once, with both ends'
+    // epitopes, as one Parquet file per library and genome. Single-cell gDNA,
+    // like the fragment files.
+    //
+    def storeApplies = { meta -> Flags.on(params.make_fragment_store) && meta.single_cell && meta.modality == 'gDNA' }
+    if (Flags.on(params.make_fragment_store)) {
+        JOIN_FRAGMENT_STORE(ch_library_parts.filter { meta, _parts, _count, _config, _sizes -> storeApplies.call(meta) })
+        ch_fragment_store = JOIN_FRAGMENT_STORE.out.store
+        ch_fragment_store_stats = JOIN_FRAGMENT_STORE.out.stats
+    }
+    else {
+        ch_fragment_store = channel.empty()
+        ch_fragment_store_stats = channel.empty()
+    }
+
+    // The range directories go once every join that reads them has written:
+    // the split and the statistics always, the tagged BAM and the fragment
+    // store when they are made for this library.
+    def joinsOf = { meta ->
+        2 + (Flags.on(params.make_tagged_bam) ? 1 : 0) + (storeApplies.call(meta) ? 1 : 0) }
+    ch_joins_done = JOIN_EPITOPE_BAMS.out.stats.map { meta, _f -> meta }
+        .mix(JOIN_STATS.out.tagstats.map { meta, _f -> meta })
+        .mix(ch_tagged_bam.map { meta, _bam, _index -> meta })
+        .mix(ch_fragment_store_stats.map { meta, _f -> meta })
+        .map { meta -> [ groupKey(meta.id, joinsOf.call(meta)), true ] }
+        .groupTuple(by: 0)
+        .map { key, _done -> [ [id: key.getGroupTarget()] ] }
+    sweep(ch_range_parts.map { key, parts -> [[id: key.id], parts] }, ch_joins_done)
 
     // Pair each split BAM with its own index by name; relying on the order of
     // two independent globs would silently mismatch them.
-    ch_epitope_bams = SPLIT_BY_EPITOPE.out.bams
+    ch_epitope_bams = JOIN_EPITOPE_BAMS.out.bams
         .flatMap { meta, bams, indexes ->
             def bam_list   = (bams instanceof List) ? bams : [bams]
             def index_list = (indexes instanceof List) ? indexes : [indexes]
@@ -855,7 +900,7 @@ workflow EPIDEX {
     // From the per-cell tables the split kept while writing, one per library
     // and genome: the whitelist never reads the BAMs back, and starts as soon
     // as the experiment's last library for this genome has been split.
-    ch_cell_counts = SPLIT_BY_EPITOPE.out.cell_counts.branch { meta, _table ->
+    ch_cell_counts = JOIN_EPITOPE_BAMS.out.cell_counts.branch { meta, _table ->
         rna:     meta.modality == 'cDNA'
         epitope: true
     }
@@ -873,40 +918,15 @@ workflow EPIDEX {
     ).cells.map { meta, cells -> [meta.id, cells] }
 
 
-    //
-    // Per-barcode read statistics, from the merged tagged BAM only. The
-    // epitope-split BAMs duplicate homotone reads by design, so counting those
-    // would double the rows.
-    //
-    if (Flags.on(params.make_readstats)) {
-        ch_readstats_in = DEDUP_READS.out.bam
-            .map { meta, bam, index -> ["${meta.sample}_${meta.modality}", meta, bam, index] }
-            .combine(ch_samplesheet.map { meta, config, _reads -> ["${meta.id}", config] }, by: 0)
-            .map { _key, meta, bam, index, config -> [meta, bam, index, config] }
-        READSTATS(ch_readstats_in)
-        ch_readstats = READSTATS.out.csv
-        ch_read_fate = READSTATS.out.fate
-    }
-    else {
-        ch_readstats = channel.empty()
-        ch_read_fate = channel.empty()
-    }
-
-    //
-    // Chemistry diagnostics: where reads sit relative to their cut site, which
-    // enzyme cut them, and what the read starts look like base by base. All
-    // three are per-read properties of the merged library, so they share one
-    // scan -- see epidex.profile.
-    //
-    if (Flags.on(params.make_library_profile)) {
-        LIBRARY_PROFILE(DEDUP_READS.out.bam)
-        ch_profile_od     = LIBRARY_PROFILE.out.od
-        ch_profile_motifs = LIBRARY_PROFILE.out.motifs
-    }
-    else {
-        ch_profile_od     = channel.empty()
-        ch_profile_motifs = channel.empty()
-    }
+    // Per-barcode read statistics and the chemistry diagnostics (where reads
+    // sit relative to their cut site, which enzyme cut them), counted over
+    // the deduplicated library by the range tasks and summed by JOIN_STATS.
+    // Not over the epitope-split BAMs: those duplicate homotone reads by
+    // design, so counting them would double those rows.
+    ch_readstats      = JOIN_STATS.out.readstats
+    ch_read_fate      = JOIN_STATS.out.read_fate
+    ch_profile_od     = JOIN_STATS.out.od
+    ch_profile_motifs = JOIN_STATS.out.motifs
 
     //
     // Library saturation, from the DEMULTIPLEXED reads.
@@ -1043,26 +1063,6 @@ workflow EPIDEX {
     else {
         ch_fragments = channel.empty()
         ch_fragment_stats = channel.empty()
-    }
-
-    //
-    // The fragment store: every fragment of a library once, with both ends'
-    // epitopes, as one Parquet file per library and genome. Single-cell gDNA,
-    // like the fragment files, and read from the tagged BAM.
-    //
-    if (Flags.on(params.make_fragment_store)) {
-        FRAGMENT_STORE(
-            DEDUP_READS.out.bam
-                .filter { meta, _bam, _index -> meta.single_cell && meta.modality == 'gDNA' }
-                .map { meta, bam, index -> [meta.genome, meta, bam, index] }
-                .combine(CHROMOSOME_SET.out.chrom_sizes, by: 0)
-                .map { _genome, meta, bam, index, sizes -> [meta, bam, index, sizes] })
-        ch_fragment_store = FRAGMENT_STORE.out.store
-        ch_fragment_store_stats = FRAGMENT_STORE.out.stats
-    }
-    else {
-        ch_fragment_store = channel.empty()
-        ch_fragment_store_stats = channel.empty()
     }
 
     //
@@ -1240,17 +1240,16 @@ workflow EPIDEX {
 
     emit:
     versions    = COLLECT_VERSIONS.out.yaml
-    merged_bam  = SAMTOOLS_MERGE_CONCAT.out.bam
-    tagged_bam  = DEDUP_READS.out.bam
-    tag_stats   = DEDUP_READS.out.stats
-    fragment_lengths = DEDUP_READS.out.fragment_lengths
+    tagged_bam  = ch_tagged_bam
+    tag_stats   = JOIN_STATS.out.tagstats
+    fragment_lengths = JOIN_STATS.out.fragment_lengths
     loom        = ch_loom
     loom_stats  = ch_loom_stats
     genome_stats = ch_genome_split_merged
     demux_stats = ch_demux_stats_merged
     trim_log    = CUTADAPT.out.log
     epitope_bams   = ch_epitope_bams
-    epitope_stats  = SPLIT_BY_EPITOPE.out.stats
+    epitope_stats  = JOIN_EPITOPE_BAMS.out.stats
     cell_stats     = CELL_WHITELIST.out.stats.mix(CELL_WHITELIST_RNA.out.stats)
     split_looms    = ch_split_looms
     mtx            = ch_mtx
@@ -1271,7 +1270,7 @@ workflow EPIDEX {
     adapter_scan   = ch_adapter_scan
     rescue_stats   = ch_rescue_stats
     cells          = CELL_WHITELIST.out.cells.mix(CELL_WHITELIST_RNA.out.cells)
-    cell_counts    = SPLIT_BY_EPITOPE.out.cell_counts
+    cell_counts    = JOIN_EPITOPE_BAMS.out.cell_counts
     clip_offsets   = ch_clip_offsets
     digest         = DIGEST_HISTOGRAM.out.csv
     profile_od     = ch_profile_od

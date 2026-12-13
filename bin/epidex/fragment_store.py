@@ -44,7 +44,6 @@ import pysam
 
 from .core import EPITOPE_PAIR_DELIMITER, NO_TARGET, cell_identity, kit_record_from_bams
 from .fragments import fragment_interval
-from .regions import Region, iter_region, plan
 from .split_epitope import rejection_reason, sample_of
 from .tiles import read_chrom_sizes
 
@@ -55,6 +54,9 @@ FORMAT_VERSION = 1
 UNRESOLVED = 255
 
 ROW_GROUP_SIZE = 1_048_576
+
+#: The per-fragment columns, in the order they are written.
+COLUMNS = ("chrom", "start", "end", "cell", "dpm1", "dpm2", "mapq")
 
 
 def _ends(read: pysam.AlignedSegment) -> tuple[str | None, str | None]:
@@ -70,12 +72,17 @@ def _ends(read: pysam.AlignedSegment) -> tuple[str | None, str | None]:
     return tuple(None if field == NO_TARGET else field for field in fields)
 
 
-def _collect(bam_in: str, contigs: tuple[str, ...] | None, chrom_index: dict[str, int],
-             mapq_threshold: int, count_trans: bool) -> dict:
-    """The fragments of some contigs, with cells and epitopes coded locally.
+def collect(bam_in: str, chrom_index: dict[str, int],
+            mapq_threshold: int, count_trans: bool) -> dict:
+    """The fragments of one BAM, with cells and epitopes coded locally.
 
-    A worker cannot know the run's whole cell or epitope list, so it numbers
-    the ones it meets and returns the names; the caller renumbers them.
+    The pipeline calls this once per range of the library
+    (:mod:`epidex.range_task`), and a range cannot know the library's whole
+    cell or epitope list, so it numbers the ones it meets and returns the
+    names; :func:`merge_parts` renumbers them.
+
+    ``reads`` counts the records placed on the chromosome set, mapped or
+    not: the records the split could have written anywhere.
     """
     chrom, start, end = array("H"), array("i"), array("i")
     cell, dpm1, dpm2, mapq = array("I"), array("B"), array("B"), array("B")
@@ -92,11 +99,12 @@ def _collect(bam_in: str, contigs: tuple[str, ...] | None, chrom_index: dict[str
         return epitopes.setdefault(epitope, len(epitopes))
 
     with pysam.AlignmentFile(bam_in) as handle:
-        region = Region(contigs=contigs, stripe=None, weight=0) if contigs else None
-        for read in (iter_region(handle, region) if region else handle):
+        for read in handle:
+            if read.reference_name not in chrom_index:
+                # Unplaced, or off the chromosome set: written to no split BAM.
+                continue
             stats["reads"] += 1
-            if read.is_unmapped or read.reference_name not in chrom_index:
-                # Unmapped, or off the chromosome set: written to no split BAM.
+            if read.is_unmapped:
                 continue
             if rejection_reason(read, mapq_threshold, count_trans) is not None:
                 continue
@@ -160,31 +168,33 @@ def _interval(read: pysam.AlignedSegment, chrom_index: dict[str, int]) -> tuple[
     return fragment_interval(read)
 
 
-def _collect_job(job):
-    return _collect(*job)
-
-
 def build_store(bam_in: str, chrom_sizes: dict[str, int], mapq_threshold: int = 0,
-                count_trans: bool = True, processes: int = 1) -> dict:
-    """Read the BAM once, region by region, and return the merged, sorted columns."""
-    import multiprocessing
-
+                count_trans: bool = True) -> dict:
+    """Read the BAM once and return the sorted columns."""
     chrom_index = {name: i for i, name in enumerate(chrom_sizes)}
-    regions = plan(bam_in, processes)
-    jobs = []
-    for region in regions or []:
-        # Unmapped stripes hold nothing that survives, and contigs outside the
-        # chromosome set are written to no split BAM.
-        kept = tuple(c for c in (region.contigs or ()) if c in chrom_index)
-        if kept:
-            jobs.append((bam_in, kept, chrom_index, mapq_threshold, count_trans))
-    if not jobs:
-        parts = [_collect(bam_in, None, chrom_index, mapq_threshold, count_trans)]
-    else:
-        context = multiprocessing.get_context("spawn")
-        with context.Pool(processes=min(processes, len(jobs))) as pool:
-            parts = pool.map(_collect_job, jobs)
+    return merge_parts([collect(bam_in, chrom_index, mapq_threshold, count_trans)])
 
+
+def save_part(part: dict, prefix: str | Path) -> None:
+    """Write :func:`collect`'s result as ``<prefix>.npz`` and ``<prefix>.json``."""
+    np.savez(f"{prefix}.npz", **{key: part[key] for key in COLUMNS})
+    with open(f"{prefix}.json", "w") as handle:
+        json.dump({key: part[key] for key in ("cells", "cell_info", "epitopes", "stats")},
+                  handle)
+
+
+def load_part(prefix: str | Path) -> dict:
+    """The inverse of :func:`save_part`."""
+    with np.load(f"{prefix}.npz") as arrays:
+        part = {key: arrays[key] for key in COLUMNS}
+    with open(f"{prefix}.json") as handle:
+        rest = json.load(handle)
+    rest["cell_info"] = [tuple(info) for info in rest["cell_info"]]
+    return {**part, **rest}
+
+
+def merge_parts(parts: list[dict]) -> dict:
+    """The parts of a library as one store: renumbered, concatenated, sorted."""
     # One numbering for the whole library: cells by barcode, epitopes by name,
     # so the codes do not depend on how the BAM was partitioned.
     cell_info: dict[str, tuple[str, str | None]] = {}
@@ -198,7 +208,7 @@ def build_store(bam_in: str, chrom_sizes: dict[str, int], mapq_threshold: int = 
         raise ValueError(f"{len(epitopes)} epitopes do not fit a uint8 code")
     epitope_code = {e: i for i, e in enumerate(epitopes)}
 
-    columns = {key: [] for key in ("chrom", "start", "end", "cell", "dpm1", "dpm2", "mapq")}
+    columns = {key: [] for key in COLUMNS}
     stats: Counter[str] = Counter()
     for part in parts:
         cell_map = np.array([cell_code[b] for b in part["cells"]], dtype=np.uint32)
@@ -284,13 +294,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exclude-trans-pairs", action="store_true")
     parser.add_argument("--allow-one-dpm", action="store_true",
                         help="Recorded in the metadata: the run let half-resolved fragments through")
-    parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--statistics", help="Path to write a YAML statistics file")
     args = parser.parse_args(argv)
 
     chrom_sizes = read_chrom_sizes(args.chrom_sizes)
     store = build_store(args.bam_in, chrom_sizes, args.min_mapping_quality,
-                        count_trans=not args.exclude_trans_pairs, processes=args.threads)
+                        count_trans=not args.exclude_trans_pairs)
     write_store(store, chrom_sizes,
                 f"{args.out_prefix}.fragments.parquet", f"{args.out_prefix}.cells.parquet",
                 metadata={

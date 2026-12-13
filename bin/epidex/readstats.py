@@ -46,7 +46,6 @@ from .core import (CELL_BARCODE_CATEGORIES, EPITOPE_PAIR_DELIMITER, NO_TARGET,
                    TAG_DELIMITER, TAG_MISSING_VALUE, UNWRITTEN_TAG_CATEGORIES)
 from .counting import alignment_passes
 from .pairs import RESCUE_TAG, represents_fragment
-from .regions import Region, iter_region, plan
 
 #: Barcode categories that identify the antibody or the ligation, not the cell.
 NON_CELL_CATEGORIES = ("DPM", "LIGTAG")
@@ -170,20 +169,19 @@ def collect(
     config: AdapterConfig,
     mapq_threshold: int = 0,
     threads: int = 1,
-    region: Region | None = None,
 ) -> tuple[dict[tuple[str, ...], Counter], Counter]:
-    """Count one region of the BAM, or all of it when ``region`` is None.
+    """Count the BAM: the per-barcode rows and the fate table.
 
-    Returns the per-barcode rows and the fate table. Every row is a Counter
-    and nothing here looks across contigs, so the regions' results sum to
-    exactly the serial answer.
+    Every row is a Counter and nothing here looks across reads, so the
+    results of the ranges of a library sum to exactly the whole library's
+    (:mod:`epidex.range_task`).
     """
     barcode_columns = BarcodeColumns(config)
     rows: dict[tuple[str, str, str, str, str], Counter] = {}
     fate: Counter = Counter()
 
     with pysam.AlignmentFile(bam_path, threads=threads) as handle:
-        for read in (iter_region(handle, region) if region else handle):
+        for read in handle:
             if read.is_secondary or read.is_supplementary:
                 continue
             if not represents_fragment(read):
@@ -221,47 +219,6 @@ def collect(
     return rows, fate
 
 
-def _collect_region(job):
-    bam_path, config_path, mapq_threshold, region = job
-    config = AdapterConfig.from_file(config_path)
-    return collect(bam_path, config, mapq_threshold, threads=1, region=region)
-
-
-def collect_parallel(
-    bam_path: str,
-    config_path: str,
-    mapq_threshold: int = 0,
-    processes: int = 1,
-) -> tuple[dict[tuple[str, ...], Counter], Counter]:
-    """Count every region in its own process and add the results together.
-
-    Falls back to one pass when the BAM has no index or one worker was asked
-    for, so behaviour is identical rather than merely similar.
-    """
-    import multiprocessing
-
-    regions = plan(bam_path, processes)
-    if not regions or len(regions) < 2:
-        return collect(bam_path, AdapterConfig.from_file(config_path),
-                       mapq_threshold, threads=processes)
-
-    jobs = [(bam_path, config_path, mapq_threshold, region) for region in regions]
-    context = multiprocessing.get_context("spawn")
-    with context.Pool(processes=min(processes, len(jobs))) as pool:
-        parts = pool.map(_collect_region, jobs)
-
-    merged: dict[tuple[str, ...], Counter] = {}
-    fate: Counter = Counter()
-    for part_rows, part_fate in parts:
-        fate.update(part_fate)
-        for key, counts in part_rows.items():
-            if key in merged:
-                merged[key].update(counts)
-            else:
-                merged[key] = counts
-    return merged, fate
-
-
 def write_csv(rows: dict[tuple[str, ...], Counter], path: str | Path) -> None:
     with open(path, "w", newline="") as handle:
         writer = csv.writer(handle)
@@ -296,13 +253,12 @@ def main(argv: list[str] | None = None) -> int:
                         "barcode class, outcome and mate topology")
     parser.add_argument("--min-mapping-quality", type=int, default=0)
     parser.add_argument("--threads", type=int, default=1,
-                        help="Worker processes. The counting loop is Python, so "
-                             "this splits the BAM by contig rather than only "
-                             "handing threads to the decompressor.")
+                        help="htslib decompression threads")
     args = parser.parse_args(argv)
 
-    rows, fate = collect_parallel(
-        args.bam_in, args.config, args.min_mapping_quality, args.threads
+    rows, fate = collect(
+        args.bam_in, AdapterConfig.from_file(args.config), args.min_mapping_quality,
+        args.threads,
     )
     write_csv(rows, args.out)
     if args.fate_out:

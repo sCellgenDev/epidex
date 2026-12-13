@@ -93,7 +93,16 @@ the work directory itself when nothing else is left in it.
 | `make_h5mu` | `true` | One MuData per genome and ligation mode |
 | `make_fragments` | `true` | Fragment files (single-cell gDNA) |
 | `make_fragment_store` | `false` | One Parquet fragment store per library and genome (single-cell gDNA), in `outs/<genome>/stores/` |
+| `make_tagged_bam` | `false` | The deduplicated library BAM, `<library>.<modality>.tagged.bam`, in `outs/<genome>/bam/`. The split BAMs are made either way |
 | `make_report` | `false` | The QC report, rendered into `<outdir>/report/` once the run has succeeded |
+
+The tagged BAM holds every read of a library and genome once, deduplicated
+and tagged, the size of all the split BAMs together. Nothing in the pipeline
+reads it: the split BAMs and every statistic come straight from the range
+tasks (see `range_records`), and the tagged BAM, when asked for, is
+concatenated from those tasks' own by a task nothing waits for. Turn it on to
+keep the whole library in one indexed file, for instance to look at reads the
+split drops.
 
 The looms and the h5mu are assembled from the h5ad matrices, so those are
 built whenever any of the three is on. `make_h5ad` only decides whether they
@@ -477,7 +486,8 @@ so the same default works on Ensembl and UCSC references.
 **`blacklist`** (`null`, a path, or a map keyed by genome name) — blacklist
 override, for references whose directory has none or whose file is named
 unusually. A path applies to every genome, a map to those named. A genome
-with neither is processed without one, and the run log says so.
+with neither is processed without one, and the run log says so. The file may
+be plain, gzipped (`.bed.gz`) or a `.zip` holding one `.bed`.
 
 ### BAM and fragment indexes
 
@@ -551,25 +561,26 @@ over `sr`. Three things to know:
 - The cis/trans rescue re-aligns its candidates with the same extra flags, so
   a scoring change applies to both passes.
 
-### Merging
+### Range tasks
 
-**`merge_groups`** (`16`; a whole number, 1 or more) — how many tasks merge
-one library's chunks for one genome. Each merges a group of whole contigs
-across every chunk, the groups as even in reads as the contigs allow, and one
-more task takes the reads with no position; a last task joins them in
-contig order. The merged BAM is the same read for read whatever the number.
-On a 98-chunk PBMC library (188 GB of chunks) one merge took 55.5 min,
-8 groups 25.2 min and 16 groups 18.5 min
-([performance.md](performance.md#merging-the-chunks)). Past 16 the largest
-contig sets the pace: on GRCh38, chr1 alone holds 8.6% of the reads. On
-storage that serves many small reads slowly, more groups also means more
-requests in flight. `conf/local-small.config` sets 4. With `1`, a single
-task merges everything (plus the unplaced-reads task and the join).
+**`range_records`** (`20000000`; a whole number, 1 or more) — how many
+records one range task takes. After tagging, each library and genome is cut
+into ranges of about this many records, from the chunks' indexes alone:
+small contigs grouped whole, large ones cut at positions, the reads with no
+position in blocks of chunks, and never more than 256 ranges however many
+contigs the reference has (a 27k-contig assembly is still at most 256 tasks).
+Each `RANGE_TASK` merges its range out of the chunks, ranks the duplicates
+and runs the epitope split, read statistics, library profile and
+fragment-store collection over it; the joins then concatenate the split BAMs
+and sum the statistics. The output is the same read for read whatever the
+number. At the default a range of a full PBMC lane takes about 14 minutes on
+4 cpus, and the lane is ~95 tasks. A library smaller than one range is one
+task. `conf/local-small.config` sets 1000000.
 
 ### Chemistry diagnostics
 
-**`make_library_profile`** (`true`) — tables from one scan of the tagged BAM,
-for plotting downstream: the cut-site distance (oD) per mate, and which motif
+**`make_library_profile`** (`true`) — tables from the deduplicated reads,
+counted by the range tasks, for plotting downstream: the cut-site distance (oD) per mate, and which motif
 (RZ) cut each read by sample and epitope. Long-format CSV, so a library total
 is a sum over rows rather than a separate file.
 
@@ -609,8 +620,8 @@ used.
 first this-many raw R1 reads for adapter-like sequences. Reports only; it
 never changes what is trimmed. Cheap, so it is on by default.
 
-**`make_readstats`** (`true`) — per-barcode read statistics from the merged
-tagged BAM, counted in fragments, and the read-fate table
+**`make_readstats`** (`true`) — per-barcode read statistics over the whole
+deduplicated library (not the split BAMs), counted in fragments, and the read-fate table
 (`statistics/read_fate/`) that follows every fragment to where it stopped.
 
 **`make_library_depth`** (`true`) — library saturation curve: duplication
@@ -725,7 +736,7 @@ references/mm10/mm10-blacklist.v2.bed.gz
 ```
 
 Discovery is strict: exactly one FASTA, at most one GTF and at most one
-`*blacklist*.bed`. Several candidates is an error naming them, because
+`*blacklist*.bed[.gz]` (or `*blacklist*.zip` holding one `.bed`). Several candidates is an error naming them, because
 guessing would surface much later as wrong coordinates.
 
 **`index_dir`** (`null`, a path, or `false`) — where built aligner indexes

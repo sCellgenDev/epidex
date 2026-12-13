@@ -8,7 +8,8 @@ process TAG_CHUNK {
 
     output:
     // The index is built by the sort as it writes, at almost no cost, and is
-    // what lets each merge group read only its own contigs (SAMTOOLS_MERGE_GROUP).
+    // what lets each range task merge only its own range out of every chunk
+    // (RANGE_TASK), and the range plan count the reads (RANGE_PLAN).
     // Always CSI: BAI cannot address contigs over 512 Mbp.
     tuple val(meta), path("${meta.id}.tags.bam"), path("${meta.id}.tags.bam.csi"), emit: bam
     tuple val(meta), path("${meta.id}.fragment_lengths.yaml"),   emit: fragment_lengths
@@ -18,8 +19,9 @@ process TAG_CHUNK {
     // Everything a read can be told from itself and the reference happens
     // here, one chunk at a time, because none of it needs the rest of the
     // library: the cut site, the epitope pair, the sample, the well, and every
-    // QC verdict. Only duplicate ranking needs the merged file, and that is
-    // DEDUP_READS.
+    // QC verdict. Only duplicate ranking needs the reads of the other chunks,
+    // and that is modules/ranges (RANGE_TASK), one range of the library at a
+    // time.
     //
     // It runs inside the pipe rather than as a task of its own so the chunk is
     // read and written once: bamtags decodes the QNAME, fixmate fills in the

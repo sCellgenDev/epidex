@@ -1,32 +1,49 @@
 # Statistics and bookkeeping
 
-The processes that exist only to report: two measure the tagged BAM, two
-gather other processes' statistics into one file per library, and three keep
+The processes that exist only to report: one sums the read statistics the
+range tasks counted, two gather other processes' statistics into one file per
+library, and three keep
 the run's records — tool versions, the resolved settings, and the QC report's
 precomputed pieces.
 
 Most statistics files in `<outdir>/statistics/` come from the process that
 produced the data rather than from a separate measuring step — `DEMUX`,
 `SPLIT_BY_GENOME`, `RESCUE_CIS`, `SPLIT_BY_SPECIES`, `BARNYARD_CALL`,
-`MEASURE_CLIP`, `DEDUP_READS`, `SPLIT_BY_EPITOPE`, `CELL_WHITELIST`, `TILES`,
-`GENE_MATRIX`, `FRAGMENTS`, `FRAGMENT_STORE`, the looms, `LIBRARY_DEPTH` and
+`MEASURE_CLIP`, `JOIN_EPITOPE_BAMS`, `CELL_WHITELIST`, `TILES`,
+`GENE_MATRIX`, `FRAGMENTS`, `JOIN_FRAGMENT_STORE`, the looms, `LIBRARY_DEPTH` and
 `ADAPTER_SCAN` all emit their own.
 
 ---
 
-## READSTATS
+## Read statistics (JOIN_STATS)
 
-`modules/readstats/main.nf` · calls `epidex-readstats`
+`modules/ranges/main.nf` · calls `epidex-range join-stats`
 
-Per-barcode read statistics from the merged tagged BAM: how many reads each
-barcode carried, how many mapped, how many were duplicates, how many passed.
+The per-barcode read statistics, the read fate and the chemistry diagnostics
+are counted inside each [range task](tagging.md#range-tasks-range_plan-range_task-and-the-joins),
+over the range's deduplicated reads, and `JOIN_STATS` sums the ranges. Every
+count is a sum over reads, so the result is exactly what one pass over the
+whole library gives. The same task writes the ranking statistics
+(`tagstats.yaml`) and the fragment lengths (see
+[tagging](tagging.md#the-fragment-length-file)).
+
+**Read statistics** (`make_readstats`): how many reads each barcode carried,
+how many mapped, how many were duplicates, how many passed; and the read fate,
+every fragment by where it stopped. The ranges' tables are sorted, so they are
+summed by a streaming merge that holds one row per range, however many
+barcodes a single-cell library has.
+
+**Library profile** (`make_library_profile`): where reads sit relative to
+their cut site (`oD`), and which enzyme cut them (`RZ`). Counted on the
+deduplicated reads, so the verdict column reflects every verdict the pipeline
+makes, duplicate ranking included.
 
 <div class="io-table" markdown>
 
 | Input | |
 |---|---|
-| `meta` `bam` `index` | The **merged** tagged BAM |
-| `adapter_config` | For the barcode → sample/epitope/well interpretation |
+| `meta` `parts` `ranges` | Every `RANGE_TASK` directory of the library, and how many there should be |
+| `cut_sites` `fragment_length_parts` | For the fragment-length file |
 
 </div>
 
@@ -34,73 +51,10 @@ barcode carried, how many mapped, how many were duplicates, how many passed.
 
 | Output | |
 |---|---|
-| `csv` `***` | `<library>__<modality>__<genome>.readstats.csv` → `statistics/` |
-| `fate` `***` | `<library>__<modality>__<genome>.read_fate.csv` — where the library's reads ended up → `statistics/read_fate/` |
-
-</div>
-
-<div class="io-table" markdown>
-
-| Setting | Default | |
-|---|---|---|
-| `params.make_readstats` | `true` | |
-| `params.mapq_threshold` | `10` | |
-| *(resources)* | | `process_medium`, `cpus = 8`, `memory = 6.GB`. SLURM: `cpus = 12`, `memory = 40 GB`, `time = 2 h` — each worker holds its own row dictionary, and up to 35 GB was measured at full single-cell depth |
-
-</div>
-
-!!! important "Merged BAMs only, never the epitope splits"
-
-    The epitope-split BAMs duplicate homotone reads **by design** — a homotone
-    fragment contributes both of its ligations to the same epitope — so
-    counting those here would double those rows. The merged BAM holds each
-    record exactly once.
-
-### It is contig-parallel
-
-`--threads` used to reach only `pysam.AlignmentFile(threads=...)` — the BAM
-codec — while the Python loop itself was serial, so it ran at 1.2 cores of the 2
-it was given. It is now split by contig through `bin/epidex/regions.py`, the
-same partition `DEDUP_READS` and `SPLIT_BY_EPITOPE` use.
-
-Measured on the full GRCm39 tagged BAM, 1 worker against 16:
-
-<div class="io-table" markdown>
-
-| | serial | parallel | |
-|---|---|---|---|
-| `READSTATS` | 353 s | **45 s** | 7.9×, **byte-identical** CSV |
-
-</div>
-
-And in a full pipeline run (two-genome library, hg38, `pe`): **35m 12s → 5m 54s**.
-
-It gets 8 rather than 16 because the largest contig is one indivisible region,
-so the curve flattens well before the core count does.
-
----
-
-## LIBRARY_PROFILE
-
-`modules/library_profile/main.nf` · calls `epidex-profile`
-
-Chemistry diagnostics from the tagged BAM, in one scan: where reads sit
-relative to their cut site, and which enzyme cut them. Both are per-read
-properties of the merged library. Run on the deduplicated BAM, so the `qc`
-column reflects every verdict the pipeline makes, duplicate ranking included.
-
-<div class="io-table" markdown>
-
-| Input | |
-|---|---|
-| `meta` `bam` `index` | The tagged BAM from `DEDUP_READS` |
-
-</div>
-
-<div class="io-table" markdown>
-
-| Output | |
-|---|---|
+| `tagstats` `***` | `<library>__<modality>__<genome>.tagstats.yaml` → `statistics/` |
+| `fragment_lengths` `***` | `<library>__<modality>__<genome>.fragment_lengths.yaml` → `statistics/fragment_lengths/` |
+| `readstats` `***` | `<library>__<modality>__<genome>.readstats.csv` → `statistics/` |
+| `read_fate` `***` | `<library>__<modality>__<genome>.read_fate.csv` — where the library's reads ended up → `statistics/read_fate/` |
 | `od` `***` | `<library>__<modality>__<genome>.od_histogram.csv` — the `oD` distribution → `statistics/chemistry/` |
 | `motifs` `***` | `<library>__<modality>__<genome>.motif_counts.csv` — reads per `RZ` motif → `statistics/chemistry/` |
 
@@ -110,14 +64,27 @@ column reflects every verdict the pipeline makes, duplicate ranking included.
 
 | Setting | Default | |
 |---|---|---|
-| `params.make_library_profile` | `true` | |
-| *(resources)* | | `process_medium` |
+| `params.make_readstats` | `true` | The read statistics and read fate |
+| `params.make_library_profile` | `true` | The two chemistry tables |
+| `params.mapq_threshold` | `10` | |
+| *(resources)* | | `cpus = 1`, `memory = 2 GB`. SLURM: `memory = 4 GB` × attempt, `time = 1 h` |
 
 </div>
 
-A third table, the read-start base composition, was dropped: it cost 25 of this
-stage's 39 minutes at full depth and nothing read it. The reports draw their
-sequence logo from a FASTQ subsample instead.
+!!! important "The whole library, never the epitope splits"
+
+    The epitope-split BAMs duplicate homotone reads **by design** — a homotone
+    fragment contributes both of its ligations to the same epitope — so
+    counting those would double those rows. The range tasks count the
+    deduplicated reads before the split, each record exactly once.
+
+Before the range tasks these were `READSTATS` and `LIBRARY_PROFILE`, each a
+pass over the merged tagged BAM: on a full PBMC lane 69.5 and 55.2 minutes
+respectively, and `READSTATS` needed 40 GB because each of its 12 workers held
+its own copy of the row table. A third table, the read-start base composition,
+was dropped earlier: it cost 25 of the profile's 39 minutes at full depth and
+nothing read it. The reports draw their sequence logo from a FASTQ subsample
+instead.
 
 ---
 
@@ -266,7 +233,7 @@ container, so the version reported is the one that actually ran.
     `CUT_SITE_INDEX`, `HYBRID_REFERENCE` and `MAPPABILITY` have no `eval()`
     channel — and a cached index would have no command to evaluate anyway.
     The version comes from the process that *uses* the tool:
-    `MINIMAP2_ALIGN`, `STAR_ALIGN` and `SAMTOOLS_MERGE_CONCAT`, the last of which
+    `MINIMAP2_ALIGN`, `STAR_ALIGN` and `JOIN_EPITOPE_BAMS`, the last of which
     always runs.
 
 ---

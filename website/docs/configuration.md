@@ -84,7 +84,7 @@ two-species run has two annotations, and they are threaded through the
 aligners, the tagger and the matrices by genome name.
 
 Discovery is strict on purpose: exactly one FASTA, at most one annotation, at
-most one `*blacklist*.bed`. Two candidates is an error that names them, because
+most one `*blacklist*.bed[.gz]` (or `*blacklist*.zip` holding one `.bed`). Two candidates is an error that names them, because
 guessing would surface much later as wrong coordinates. The run log states what
 each genome resolved to.
 
@@ -303,7 +303,7 @@ changes what is trimmed.
 
 The selection applies to the split BAMs — their reads and their headers — and
 so to everything made from them: coverage tracks, fragment files, matrices,
-looms and MuData. The tagged BAM keeps every record. Alignment uses the whole
+looms and MuData. The tagged BAM (`make_tagged_bam`) keeps every record. Alignment uses the whole
 reference unless `map_only_included_chromosomes` is set.
 
 `standard` detects the canonical set from the `.fai` and is naming-agnostic, so
@@ -495,13 +495,14 @@ At 10 kb it does not.
 | `make_h5mu` | `true` | One MuData per genome and ligation mode, from the same h5ad matrices |
 | `make_fragments` | `true` | Single-cell gDNA. In `r1`/`r2` mode each line is the read's own aligned insert rather than a whole fragment |
 | `make_fragment_store` | `false` | Every fragment once, with both ends' epitopes, as Parquet; single-cell gDNA. See [outputs](outputs.md) |
+| `make_tagged_bam` | `false` | The deduplicated library BAM, every read once, in `outs/<genome>/bam/`. Nothing else needs it; the split BAMs are made either way. See [outputs](outputs.md) |
 | `make_report` | `false` | Render the QC report when the run has succeeded. See [QC report](#qc-report) |
 | `make_mtx` | `false` | CellRanger-style MatrixMarket triplet for the transcriptome |
 | `mappability` | `false` | Per-bin mappable fraction, annotated onto every matrix and written as a track. See [Mappability](#mappability) |
 | `adapter_scan_reads` | `200000` | Raw R1 reads scanned for adapter-like sequence; `0` skips the scan |
-| `make_readstats` | `true` | Per-barcode read statistics from the merged tagged BAMs, `statistics/*.readstats.csv`, and the read-fate table, `statistics/read_fate/*.read_fate.csv` |
+| `make_readstats` | `true` | Per-barcode read statistics over the whole deduplicated library, `statistics/*.readstats.csv`, and the read-fate table, `statistics/read_fate/*.read_fate.csv` |
 | `make_library_depth` | `true` | Saturation curve, see [Library saturation](#library-saturation) |
-| `make_library_profile` | `true` | The `statistics/chemistry/` tables: cut-site distance per mate, and restriction motif per sample and epitope. One scan of the tagged BAM |
+| `make_library_profile` | `true` | The `statistics/chemistry/` tables: cut-site distance per mate, and restriction motif per sample and epitope, over the deduplicated library |
 | `split_outputs` | `true` | `true` publishes the split BAMs and makes the fragment files, h5ad and looms one per sample × epitope × ligation mode; `false` combines the samples (one per epitope × mode). The combined loom and the h5mu are made either way. See [parameters.md](modules/parameters.md#optional-analyses-and-diagnostics) |
 | `ligation_modes` | `['all', 'homotone']` | The ligation views to produce. Each mode listed gets its own split BAMs, tracks, fragment files, h5ad matrices, looms and h5mu. The test profiles run all three. `all` replaces the old pipeline's `--greedy`. The cell whitelist does not depend on it |
 | `publish_trimming_logs` | `false` | Per-chunk cutadapt reports, see [Adapter trimming](#adapter-trimming) |
@@ -709,7 +710,7 @@ signal into the RNA modality. They are flagged rather than dropped:
 - `RR:umi_missing` in the tagged BAM, QC-fail set, so they are excluded from
   loom, h5ad, h5mu, bigwigs, fragment files and the split-by-epitope BAMs —
   everything that counts.
-- present in full in the merged tagged BAM, so nothing is thrown away.
+- present in full in the tagged BAM (`make_tagged_bam`), so nothing is thrown away.
 - counted separately from `RR:barcode_incomplete` in the tagstats, which is the
   point: sharing one name would hide the carry-over rate inside a number that
   also includes reads whose barcodes genuinely failed.

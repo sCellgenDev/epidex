@@ -9,17 +9,26 @@ though it produces a statistics file rather than reads.
 
 ---
 
-## SEQKIT_SPLIT
+## SPLIT_FASTQ
 
-`modules/seqkit_split/main.nf` · `seqkit split2`
+`modules/split_fastq/main.nf` · `python-isal` · GNU `split` · `bgzip`
 
-Splits the library's FASTQ pair into chunks for parallel processing. `split2`
-keeps mates **in lockstep** and names them with a shared `.part_NNN` suffix, so
-pairing is recovered from that index rather than by sorting a flat file list and
-cutting it in half.
+Splits the library's FASTQ pair into chunks for parallel processing. R1 and R2
+are split as two streams at the same time: each is decompressed by python-isal,
+cut every 4 × `chunk_size` lines by GNU `split`, and each chunk is compressed by
+`bgzip` at level 1. Cutting both files at the same line numbers keeps the mates
+**in lockstep**, and the chunks share a `.part_NNN` suffix, so pairing is
+recovered from that index rather than by sorting a flat file list and cutting it
+in half. The task then checks that R1 and R2 hold the same number of reads, and
+fails if they don't (a truncated file, say).
+
+A library on several lanes is split as one stream, lane after lane, so its
+chunks are numbered as one library's.
 
 This is the **one serial gate** at the head of the pipeline: nothing downstream
-starts until the whole library is split.
+starts until the whole library is split. On a 129 GB lane it takes 13 minutes,
+against 25 for the `seqkit split2` it replaced, whose single-threaded gzip
+reader was the limit.
 
 <div class="io-table" markdown>
 
@@ -36,7 +45,7 @@ starts until the whole library is split.
 | Output | |
 |---|---|
 | `reads` | `chunks/*.part_*.fastq.gz` — both mates, paired downstream by the part number |
-| `versions` | `seqkit version` |
+| `versions` | python-isal and `bgzip` versions |
 
 </div>
 
@@ -45,7 +54,7 @@ starts until the whole library is split.
 | Setting | Default | |
 |---|---|---|
 | `params.chunk_size` | `null` | `null` derives it from the size of R1, aiming at **32 chunks**, clamped to 1–10M reads per chunk |
-| *(resources)* | | `process_medium`, `cpus = 8`, `memory = 4.GB`. SLURM: `cpus = 6`, `memory = 2 GB`, `time = 2 h` |
+| *(resources)* | | `process_medium`, `cpus = 8`, `memory = 4.GB`. SLURM: `cpus = 8`, `memory = 2 GB`, `time = 2 h` |
 
 </div>
 

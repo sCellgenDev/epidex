@@ -37,7 +37,6 @@ from pathlib import Path
 
 import pysam
 
-from .regions import Region, iter_region, plan
 from .core import FILENAME_DELIMITER, TAG_MISSING_VALUE, cell_identity, epitope_ends
 from .counting import counts_once
 from .cut_sites import has_cut_site
@@ -406,34 +405,32 @@ def split_bam(
     threads: int = 1,
     index_format: str = "csi",
     single_ligation: bool = False,
-    region: Region | None = None,
     index_outputs: bool = True,
     count_trans: bool = True,
     footprint: MatrixFootprint | None = None,
     tally_cells: bool = False,
     keep_contigs: frozenset[str] | None = None,
 ) -> dict[str, int]:
-    """Split one region of the BAM, or all of it when ``region`` is None.
+    """Split the BAM into one BAM per sample, epitope and ligation mode.
 
     ``keep_contigs`` restricts the outputs to the chromosome set: a record on
     any other contig is rejected as ``off_chromosome_set``, and the outputs'
     headers list only the kept contigs.
 
-    A region's shards are indexed only at the end, once they have been
-    concatenated -- indexing a shard would be wasted work and the index would
-    describe a fragment of a contig.
+    The pipeline splits one range of the library per task
+    (:mod:`epidex.range_task`) with ``index_outputs=False``: those shards are
+    indexed only once :func:`join_shards` has concatenated them -- indexing a
+    shard would be wasted work, and the index would describe a fragment of a
+    contig. Their counts are then ``records>`` rather than ``written>``.
     """
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     stats: Counter[str] = Counter()
 
     with pysam.AlignmentFile(bam_in, threads=threads) as infile:
-        # One compression thread per shard, not `threads` per shard: a worker
-        # writes to dozens of outputs and only one of them at a time, so the
-        # pools sat idle and contended with each other.
         header, tid_map = restricted_header(infile.header, keep_contigs)
-        writers = BamWriters(outdir, header, threads=1 if region else threads, tid_map=tid_map)
-        for read in (iter_region(infile, region) if region else infile):
+        writers = BamWriters(outdir, header, threads=threads, tid_map=tid_map)
+        for read in infile:
             stats["reads"] += 1
             reason = rejection_reason(read, mapq_threshold, count_trans)
             # Last, so a read that fails anything else is reported for that:
@@ -492,140 +489,72 @@ def split_bam(
     return dict(stats)
 
 
-def _split_region(job):
-    """Split one region into its own shard directory.
-
-    One directory per region and not per contig. Both concatenate into a
-    coordinate-sorted file, because a region is a contiguous run of the header
-    and the directories are named by its position in that order -- but this one
-    also survives an assembly with 27k contigs. Per-contig sharding made a
-    directory per contig holding a file per sample and epitope, and the axolotl
-    reference turned that into tens of thousands of open-and-close cycles and a
-    concatenation list long enough to be killed for memory.
-    """
-    (bam_in, shard_root, prefix, modes, mapq, index_format,
-     single_ligation, region, count_trans, footprint, tally_cells, keep_contigs) = job
-
-    part = split_bam(
-        bam_in, Path(shard_root) / f"{region.index:06d}", prefix, modes,
-        mapq_threshold=mapq, threads=1, index_format=index_format,
-        single_ligation=single_ligation, region=region, index_outputs=False,
-        count_trans=count_trans, footprint=footprint, tally_cells=tally_cells,
-        keep_contigs=keep_contigs,
-    )
-    merged: Counter[str] = Counter()
-    for key, value in part.items():
-        if key.startswith("shard>"):
-            merged[key] = 1
-        elif key != "outputs":
-            merged[key] += value
-    return dict(merged)
-
-
 def _finalize(job) -> str:
-    """Concatenate one output's shards in region order, then index it.
+    """Concatenate one output's shards in range order, then index it.
 
     One output per call, so the outputs finish side by side rather than one
     after another: indexing reads the whole file back, and done serially for
-    54 outputs it was the single-threaded tail of the split.
+    54 outputs it was the single-threaded tail of the split. A copy even of a
+    single shard, never a move: the shards belong to another task.
     """
-    import shutil
     import subprocess
 
     name, shards, target, index_format = job
-    if len(shards) == 1:
-        shutil.move(shards[0], target)
-    else:
-        # -h takes the header from the first shard; every shard carries the
-        # same one, the input's restricted to the chromosome set.
-        subprocess.run(["samtools", "cat", "-h", shards[0], "-o", target, *shards],
-                       check=True)
+    # -h takes the header from the first shard; every shard carries the
+    # same one, the input's restricted to the chromosome set.
+    subprocess.run(["samtools", "cat", "-h", shards[0], "-o", target, *shards],
+                   check=True)
     pysam.index(target, "-c" if index_format == "csi" else "-b")
     return name
 
 
-def split_bam_parallel(
-    bam_in: str,
-    outdir: str | Path,
-    prefix: str,
-    modes: set[str],
-    mapq_threshold: int = 0,
-    processes: int = 1,
-    index_format: str = "csi",
-    single_ligation: bool = False,
-    count_trans: bool = True,
-    footprint: MatrixFootprint | None = None,
-    tally_cells: bool = False,
-    keep_contigs: frozenset[str] | None = None,
-) -> dict[str, int]:
-    """Split each region in its own process, then concatenate the shards.
+def join_shards(shard_dirs: list[str | Path], part_stats: list[dict], outdir: str | Path,
+                index_format: str = "csi", processes: int = 1) -> dict[str, int]:
+    """Concatenate per-range split outputs into the library's, and sum their counts.
 
-    Concatenation is what makes this exact. The input is coordinate-sorted and
-    each region is a contiguous run of the header, so appending shard after
-    shard in region order reproduces the serial file's order -- `samtools cat`
-    copies compressed blocks without decoding, so the records themselves are
-    untouched.
+    ``shard_dirs`` are :func:`split_bam` output directories with
+    ``index_outputs=False``, in range order, and ``part_stats`` their
+    statistics. The input was coordinate-sorted and each range is a
+    contiguous run of it, so appending shard after shard in range order
+    reproduces the serial file's order -- `samtools cat` copies compressed
+    blocks without decoding, so the records themselves are untouched.
 
-    The output set is the UNION across regions: a contig with no reads for some
+    The output set is the UNION across ranges: a range with no reads for some
     sample/epitope produces no shard for it, and a file that exists in one
-    region's output and not another's must still be complete.
+    range's output and not another's must still be complete.
     """
     import multiprocessing
-    import shutil
 
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-
-    regions = plan(bam_in, processes)
-    if not regions or len(regions) < 2:
-        return split_bam(bam_in, outdir, prefix, modes, mapq_threshold,
-                         threads=processes, index_format=index_format,
-                         single_ligation=single_ligation, count_trans=count_trans,
-                         footprint=footprint, tally_cells=tally_cells,
-                         keep_contigs=keep_contigs)
-
-    shard_root = outdir / ".shards"
-    jobs = [
-        (bam_in, str(shard_root), prefix, modes, mapq_threshold, index_format,
-         single_ligation, region, count_trans, footprint, tally_cells, keep_contigs)
-        for region in regions
-    ]
-    context = multiprocessing.get_context("spawn")
-    with context.Pool(processes=min(processes, len(jobs))) as pool:
-        parts = pool.map(_split_region, jobs)
-
     stats: Counter[str] = Counter()
-    names: list[str] = []
-    for part in parts:
+    names: set[str] = set()
+    for part in part_stats:
         for key, value in part.items():
             if key.startswith("shard>"):
-                name = key[len("shard>"):]
-                if name not in names:
-                    names.append(name)
+                names.add(key[len("shard>"):])
             elif key != "outputs":
                 stats[key] += value
 
-    # Numeric directory names are the regions' positions in the file, so
-    # sorting them is sorting the contig runs into header order.
-    shard_dirs = sorted(
-        (d for d in shard_root.iterdir() if d.is_dir()), key=lambda d: int(d.name)
-    )
     finals = [
-        (name, [str(d / name) for d in shard_dirs if (d / name).exists()],
+        (name, [str(Path(d) / name) for d in shard_dirs if (Path(d) / name).exists()],
          str(outdir / name), index_format)
         for name in sorted(names)
     ]
     # Largest first, so the longest index is not the one left running alone.
     finals.sort(key=lambda job: -sum(Path(shard).stat().st_size for shard in job[1]))
-    with context.Pool(processes=min(processes, len(finals))) as pool:
-        pool.map(_finalize, finals, chunksize=1)
+    if len(finals) > 1 and processes > 1:
+        context = multiprocessing.get_context("spawn")
+        with context.Pool(processes=min(processes, len(finals))) as pool:
+            pool.map(_finalize, finals, chunksize=1)
+    else:
+        for job in finals:
+            _finalize(job)
 
     # The record counts were kept while writing, and a shard's records are
     # exactly its share of the output, so the sum is the file's count.
     for name in names:
         stats[f"written>{name}"] = stats.pop(f"records>{name}")
-
-    shutil.rmtree(shard_root, ignore_errors=True)
     return dict(stats)
 
 
@@ -643,9 +572,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-mapping-quality", type=int, default=0)
     parser.add_argument("--index", choices=("csi", "bai"), default="csi")
     parser.add_argument("--threads", type=int, default=1,
-                        help="Worker processes. The read loop is Python, so this "
-                             "splits the BAM by contig and concatenates the "
-                             "shards rather than only threading the codec.")
+                        help="htslib compression threads per output. The read "
+                             "loop is Python and runs on one core; the pipeline "
+                             "splits one range of the library per task instead "
+                             "(epidex-range).")
     parser.add_argument("--single-ligation", action="store_true",
                         help="Treat the ep tag as one ligation rather than two. "
                              "Use for cDNA, which carries no DPM.")
@@ -678,13 +608,13 @@ def main(argv: list[str] | None = None) -> int:
     modes = set(args.mode) if args.mode else {"homotone", "all"}
     if args.single_ligation:
         modes &= {"all"}
-    stats = split_bam_parallel(
+    stats = split_bam(
         bam_in=args.bam_in,
         outdir=args.outdir,
         prefix=args.prefix,
         modes=modes,
         mapq_threshold=args.min_mapping_quality,
-        processes=args.threads,
+        threads=args.threads,
         index_format=args.index,
         single_ligation=args.single_ligation,
         count_trans=not args.exclude_trans_pairs,

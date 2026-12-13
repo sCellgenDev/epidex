@@ -1,7 +1,7 @@
 # Splitting and matrices
 
-The merged tagged BAM is split into one BAM per sample, epitope and ligation
-mode, and every count matrix is built from those. Nine processes.
+Each library is split into one BAM per sample, epitope and ligation mode,
+and every count matrix is built from those. Nine processes.
 
 The order matters: `CELL_WHITELIST` runs **before** the matrix builders and its
 result is handed to all of them, so the looms, the h5ad files and the h5mu
@@ -15,15 +15,20 @@ built whenever any of `make_h5ad`, `make_loom` or `make_h5mu` is on;
 
 ---
 
-## SPLIT_BY_EPITOPE
+## JOIN_EPITOPE_BAMS
 
-`modules/split_by_epitope/main.nf` · calls `epidex-split-epitope`
+`modules/ranges/main.nf` · calls `epidex-range join-split`
 
-Splits the merged tagged BAM into one BAM per sample and epitope, in each
-ligation view `params.ligation_modes` asks for, and tallies per-cell counts
-while it writes. Split by contig across worker processes (the same partition
-`DEDUP_READS` uses) and concatenated in header order, so every output is
-coordinate sorted.
+The split itself runs inside each [range task](tagging.md#range-tasks-range_plan-range_task-and-the-joins):
+the range's deduplicated reads are split into one BAM per sample and epitope,
+in each ligation view `params.ligation_modes` asks for, with per-cell counts
+tallied while it writes. `JOIN_EPITOPE_BAMS` concatenates each output's shards
+in range order (`samtools cat`, which copies compressed blocks without
+decoding them), indexes it, and sums the counts. The ranges are contiguous
+stretches of the library in file order, so every output is coordinate sorted
+and the same read for read as splitting the whole library in one pass. The
+output set is the union over the ranges: a range with no reads for some
+sample and epitope has no shard for it.
 
 It also applies the **chromosome set**: a record on a contig outside
 `CHROMOSOME_SET`'s selection is written nowhere (`off_chromosome_set`), and the
@@ -35,9 +40,9 @@ all describe the same contigs.
 
 | Input | |
 |---|---|
-| `meta` `bam` `index` | The merged tagged BAM from `DEDUP_READS` |
-| `chrom_sizes` | `selected.chrom.sizes` from `CHROMOSOME_SET` |
-| `blacklist` | The genome's blacklist, or the `NO_BLACKLIST` sentinel. It does **not** filter the BAMs: it only marks which tallied counts a matrix will hold |
+| `meta` `parts` `ranges` | Every `RANGE_TASK` directory of the library, and how many there should be. A missing range is an error |
+| `chrom_sizes` | (`RANGE_TASK`) `selected.chrom.sizes` from `CHROMOSOME_SET` |
+| `blacklist` | (`RANGE_TASK`) The genome's blacklist, or the `NO_BLACKLIST` sentinel. It does **not** filter the BAMs: it only marks which tallied counts a matrix will hold |
 
 </div>
 
@@ -61,7 +66,7 @@ all describe the same contigs.
 | `params.bin_size` | `10000` | For the per-cell tally: the blacklist excludes whole bins |
 | `params.bam_index` | `csi` | |
 | `params.split_outputs` | `true` | Publish the split BAMs to `outs/<genome>/bam/split/`. They are made either way, because everything below is built from them |
-| *(resources)* | | `process_medium`, `cpus = 8`, `memory = 6.GB`. SLURM: `cpus = 8`, `memory = 4 GB` — measured at 5.4 cores, 2.1 GB |
+| *(resources)* | | `cpus = 4`, `memory = 4 GB` × attempt, the outputs concatenated and indexed side by side. SLURM: `cpus = 8`, `memory = 8 GB` × attempt |
 
 </div>
 
@@ -129,7 +134,7 @@ and hands the answer to every matrix builder below.
 Instantiated twice: `CELL_WHITELIST` for the chromatin counts and
 `CELL_WHITELIST_RNA` for the transcriptome.
 
-It reads the per-cell tables `SPLIT_BY_EPITOPE` wrote, not the BAMs: summing a
+It reads the per-cell tables `JOIN_EPITOPE_BAMS` wrote, not the BAMs: summing a
 few hundred thousand rows takes seconds, where reading the BAMs back took five
 minutes on hg38. Only counts a matrix will hold are compared with the
 threshold. It starts as soon as the experiment's last library for that genome

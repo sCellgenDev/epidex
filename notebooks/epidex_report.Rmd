@@ -203,8 +203,12 @@ if (!is.null(fastq_inputs)) {
   }
 }
 
-bam_path <- run_files(run, "bam", experiment = experiment, genome = genome,
-                      modality = "gDNA")[1]
+# Contig sizes from a BAM header: the tagged gDNA BAM when the run published
+# it (make_tagged_bam), else a split BAM, which carries the same @SQ lines.
+bam_path <- c(run_files(run, "bam", experiment = experiment, genome = genome,
+                        modality = "gDNA"),
+              run_files(run, "split_bam", experiment = experiment, genome = genome))[1]
+if (is.na(bam_path)) stop("no BAM for ", experiment, " on ", genome, " to read contig sizes from")
 chrom_sizes <- chrom_sizes_from_bam(bam_path)
 std_chroms <- standard_chromosomes(chrom_sizes)
 

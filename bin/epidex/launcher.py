@@ -27,8 +27,11 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .core import zip_bed_member
 
 SITE_SHEET = "Site"
 SETTINGS_SHEET = "Pipeline settings"
@@ -1458,7 +1461,7 @@ def split_pipeline_params(argv: list[str], names: set[str]) -> tuple[list[str], 
 #: lib/References.groovy, which resolves them again when the run starts.
 FASTA_GLOBS = ("*.fa.gz", "*.fasta.gz", "*.fa", "*.fasta")
 GTF_GLOBS = ("*.gtf.gz", "*.gtf", "*.gff3.gz", "*.gff3", "*.gff.gz", "*.gff")
-BLACKLIST_GLOBS = ("*blacklist*.bed.gz", "*blacklist*.bed")
+BLACKLIST_GLOBS = ("*blacklist*.bed.gz", "*blacklist*.bed", "*blacklist*.zip")
 #: Nextflow options after -- that may set genomes or reference_dir out of our sight.
 _CONFIG_OPTIONS = ("--site_config", "-c", "-config", "-params-file", "-profile")
 
@@ -1478,6 +1481,21 @@ def _only_match(directory: Path, globs: tuple[str, ...]) -> tuple[Path | None, s
             return None, (f"{len(hits)} files match '{glob}' in {directory} "
                           f"({', '.join(h.name for h in hits)}); leave one")
     return None, None
+
+
+def _blacklist_problem(path: Path) -> str | None:
+    """Why a zipped blacklist cannot be read, or None.
+
+    Checked before the run, because the pipeline first reads the blacklist
+    after alignment and would otherwise fail hours in."""
+    if path.suffix.lower() != ".zip":
+        return None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            zip_bed_member(str(path), archive.namelist())
+    except (ValueError, OSError, zipfile.BadZipFile) as error:
+        return f"blacklist {error}" if isinstance(error, ValueError) else f"blacklist {path}: {error}"
+    return None
 
 
 def _annotation(path: Path | None) -> str:
@@ -1509,6 +1527,11 @@ def check_references(params: dict, extra: list[str], workbook: Path) -> tuple[li
     named = [g for g in entries if not _looks_like_path(g)]
     notes: list[str] = []
     errors: list[str] = []
+    # A blacklist named outright (one path, or one per genome) rather than found.
+    given = _option_value(extra, "--blacklist") or params.get("blacklist")
+    for value in (given.values() if isinstance(given, dict) else [given]):
+        if isinstance(value, str) and value and (problem := _blacklist_problem(Path(value).expanduser())):
+            errors.append(problem)
     for path in (Path(g).expanduser() for g in entries if _looks_like_path(g)):
         if not path.exists():
             errors.append(f"reference {path} does not exist")
@@ -1552,6 +1575,8 @@ def check_references(params: dict, extra: list[str], workbook: Path) -> tuple[li
             if problem:
                 errors.append(f"genome '{name}': {problem}")
             found[what] = hit
+        if found["blacklist"] and (problem := _blacklist_problem(found["blacklist"])):
+            errors.append(f"genome '{name}': {problem}")
         if not found["FASTA"]:
             if not any(e.startswith(f"genome '{name}'") for e in errors):
                 errors.append(f"genome '{name}': no FASTA in {directory} "

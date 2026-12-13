@@ -1,5 +1,9 @@
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicLong
 
 /*
@@ -23,6 +27,9 @@ class Cleanup {
     /**
      * Delete `files`, but only those that live under `workDir`.
      *
+     * An item may be a directory a task emitted (RANGE_TASK's range_<k>/):
+     * it goes with everything inside it.
+     *
      * The guard is what makes this safe to point at a process input: a task
      * stages the user's own FASTQs and reference files alongside its
      * intermediates, and those are never ours to remove. Anything resolving
@@ -43,7 +50,14 @@ class Cleanup {
             }
             try {
                 Path path = ((Path) item).toAbsolutePath()
-                if (!path.startsWith(root) || !Files.isRegularFile(path)) {
+                if (!path.startsWith(root) || path == root) {
+                    continue
+                }
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                    removeTree(path)
+                    continue
+                }
+                if (!Files.isRegularFile(path)) {
                     continue
                 }
                 long size = Files.size(path)
@@ -55,6 +69,46 @@ class Cleanup {
             catch (Exception ignored) {
             }
         }
+    }
+
+    /**
+     * Delete a directory and everything in it, counting the files.
+     *
+     * Symbolic links are removed as links, never followed, so a staged input
+     * inside the directory takes nothing outside it along. An entry that
+     * cannot be removed is skipped and leaves its parents in place.
+     */
+    private static void removeTree(Path dir) {
+        Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+            @Override
+            FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                try {
+                    long size = attrs.isRegularFile() ? attrs.size() : 0L
+                    if (Files.deleteIfExists(file) && attrs.isRegularFile()) {
+                        FILES.incrementAndGet()
+                        BYTES.addAndGet(size)
+                    }
+                }
+                catch (Exception ignored) {
+                }
+                return FileVisitResult.CONTINUE
+            }
+
+            @Override
+            FileVisitResult visitFileFailed(Path file, IOException exc) {
+                return FileVisitResult.CONTINUE
+            }
+
+            @Override
+            FileVisitResult postVisitDirectory(Path visited, IOException exc) {
+                try {
+                    Files.deleteIfExists(visited)
+                }
+                catch (Exception ignored) {
+                }
+                return FileVisitResult.CONTINUE
+            }
+        })
     }
 
     /** Channel items are arbitrarily nested lists of paths and metadata. */

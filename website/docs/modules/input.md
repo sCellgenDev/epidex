@@ -96,7 +96,7 @@ instrument model.
 
 | Input | |
 |---|---|
-| `fastq` | The library's raw R1, before `SEQKIT_SPLIT` |
+| `fastq` | The library's raw R1, before `SPLIT_FASTQ` |
 | `adapter_config` | The generated `.txt`, so the scan knows the library's own barcode sequences and can look for read-through into them |
 
 </div>

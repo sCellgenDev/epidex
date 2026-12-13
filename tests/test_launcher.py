@@ -465,6 +465,31 @@ def test_check_references_gff(tmp_path):
     assert "annotation: genes.gtf.gz |" in notes[0]
 
 
+def test_check_references_zipped_blacklist(tmp_path):
+    """A *blacklist*.zip is found like a .bed.gz, and one the pipeline could not
+    read stops the run before it starts, found or named outright."""
+    import zipfile
+    refs = tmp_path / "refs"
+    (refs / "hg38").mkdir(parents=True)
+    (refs / "hg38" / "hg38.fa.gz").write_bytes(b"")
+    with zipfile.ZipFile(refs / "hg38" / "hg38-blacklist.v2.zip", "w") as archive:
+        archive.writestr("hg38-blacklist.v2.bed", "chr1\t1\t2\n")
+    params = {"genomes": "hg38", "reference_dir": str(refs)}
+    notes, errors = launcher.check_references(params, [], tmp_path / "book.xlsx")
+    assert not errors
+    assert "blacklist: hg38-blacklist.v2.zip" in notes[0]
+    with zipfile.ZipFile(refs / "hg38" / "hg38-blacklist.v2.zip", "w") as archive:
+        archive.writestr("a.bed", "")
+        archive.writestr("b.bed", "")
+    _, errors = launcher.check_references(params, [], tmp_path / "book.xlsx")
+    assert len(errors) == 1 and "genome 'hg38': blacklist" in errors[0] and "a.bed, b.bed" in errors[0]
+    (refs / "hg38" / "hg38-blacklist.v2.zip").unlink()
+    broken = tmp_path / "broken.zip"
+    broken.write_bytes(b"not a zip")
+    _, errors = launcher.check_references(params, ["--blacklist", str(broken)], tmp_path / "book.xlsx")
+    assert len(errors) == 1 and str(broken) in errors[0]
+
+
 def test_site_options_on_the_command_line(tmp_path):
     """`epidex run X.xlsx --profile local --container_engine docker`: Site
     settings that are not pipeline parameters go to the launcher, override the

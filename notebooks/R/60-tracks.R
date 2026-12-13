@@ -546,15 +546,14 @@ track_table <- function(run, genome, ligation = "all", samples = NULL, epitopes 
 
 #' Region sets from BED files, for the feature rows under the coverage tracks.
 #'
-#' @param beds named character vector, label -> BED path (plain or gzipped).
+#' @param beds named character vector, label -> BED path (plain, gzipped or
+#'   zipped; read_bed_lines()).
 #' @return a named list of data.frames (chrom, start, end; 1-based, closed), or
 #'   NULL when there are none.
 read_feature_beds <- function(beds) {
   if (!length(beds)) return(NULL)
   lapply(as.list(beds), function(path) {
-    lines <- readLines(path, warn = FALSE)
-    lines <- lines[nzchar(lines) & !grepl("^(#|track|browser)", lines)]
-    f <- strsplit(lines, "\t")
+    f <- strsplit(read_bed_lines(path), "\t")
     data.frame(chrom = vapply(f, `[`, "", 1),
                start = as.numeric(vapply(f, `[`, "", 2)) + 1,
                end   = as.numeric(vapply(f, `[`, "", 3)),
@@ -819,7 +818,7 @@ plot_track_regions <- function(tracks, regions, models = NULL, flank = 50e3,
   })
 }
 
-#' Contig sizes from a tagged BAM header, so regions can be clamped without a
+#' Contig sizes from a BAM header, so regions can be clamped without a
 #' separate chrom.sizes file.
 chrom_sizes_from_bam <- function(bam_path) {
   info <- Rsamtools::scanBamHeader(bam_path)[[1]]$targets

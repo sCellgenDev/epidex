@@ -15,8 +15,8 @@ process BGZIP_FASTA {
     tuple val(genome), path("genome.fa.gz.fai"), emit: fai
     tuple val(genome), path("genome.fa.gz.gzi"), emit: gzi
     tuple val(genome), path("chrom.sizes"),      emit: chrom_sizes
-    // storeDir accepts only val and path outputs; SAMTOOLS_MERGE_CONCAT reports the
-    // samtools version and always runs.
+    // storeDir accepts only val and path outputs; JOIN_EPITOPE_BAMS reports
+    // the samtools version and always runs.
 
     script:
     // Ensembl distributes plain gzip, which samtools faidx refuses; recompress

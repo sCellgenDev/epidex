@@ -84,10 +84,21 @@ from .pairs import (
     name_groups,
     write_mate_tags,
 )
-from .regions import Region, iter_region, plan
+from .regions import Region, iter_with_context, plan
 
 DEFAULT_MOTIFS = ("TGCA", "AGCT")      # HpyCH4V, AluI
 DEDUP_WINDOW = 10_000
+#: Reads ranked ahead of a contig range, so the range starts with the state
+#: the serial pass would have reached there. Every piece of that state is local:
+#: a key carries a position and its members start within a fragment (under
+#: DEDUP_WINDOW) of it, pending mates expire after DEDUP_WINDOW and cut ends
+#: after twice that. Five windows is a margin over all of them, and costs
+#: 0.2% extra reading on a 30 Mb range.
+RANGE_CONTEXT_BEFORE = 5 * DEDUP_WINDOW
+#: Reads ranked past a contig range's end, so its last reads are settled by
+#: the same later reads that settle them in the serial pass: a first mate's
+#: partner arrives within DEDUP_WINDOW, a single is decided SINGLE_LOOKAHEAD on.
+RANGE_CONTEXT_AFTER = 3 * DEDUP_WINDOW
 #: Bases past a single read's cut before it is settled: by then every aligned
 #: mate that could end at the same cut has arrived. The cut-site window reaches
 #: 10 bases upstream and genomic soft clip is added back, so 200 is generous.
@@ -130,13 +141,15 @@ class DedupWindow:
         #: cost a pass over the table on every sweep, and rebuilding it would
         #: hold a second copy while it did.
         self.arrivals: deque[tuple[int, tuple]] = deque()
-        self.contig: str | None = None
+        #: Reference id of the contig being ranked (the id, not the name:
+        #: the name is a new string on every read).
+        self.contig: int | None = None
 
     def add(self, read: pysam.AlignedSegment, key: tuple) -> None:
         """Stamp ``ri`` and the duplicate flag on `read`."""
-        if read.reference_name != self.contig:
+        if read.reference_id != self.contig:
             self.reset()
-            self.contig = read.reference_name
+            self.contig = read.reference_id
         stamp_rank(read, self.rank(read.reference_start, key))
 
     def reset(self) -> None:
@@ -217,7 +230,8 @@ class MoleculeDedup:
         self.window = DedupWindow(width)
         self.width = width
         self.max_held = max_held
-        #: [read, decided] in arrival order
+        #: [read, decided, molecule] in arrival order; the molecule is filled in
+        #: the first time it is needed (see _molecule)
         self.queue: deque[list] = deque()
         #: query name -> (entry, cut position, arrival) of a first mate
         self.pending: dict[str, tuple[list, int | None, int]] = {}
@@ -234,24 +248,30 @@ class MoleculeDedup:
         self.end_order: deque[tuple[int, tuple]] = deque()
         #: ep value -> its DPMs in either order; a run has a few dozen
         self.dpm_pairs: dict[str, tuple] = {}
-        self.contig: str | None = None
+        #: Reference id of the contig being ranked (the id, not the name:
+        #: the name is a new string on every read).
+        self.contig: int | None = None
 
     def push(self, read: pysam.AlignedSegment, position: int | None) -> list:
         """Take `read` (its cut position, or None) and return the reads now settled."""
-        if read.reference_name != self.contig:
+        contig = read.reference_id
+        if contig != self.contig:
             self._settle_all()
             self.window.reset()
             self.ends.clear()
             self.end_order.clear()
             self.early.clear()
             self.early_order.clear()
-            self.contig = read.reference_name
+            self.contig = contig
 
         start = read.reference_start
-        entry = [read, False]
+        entry = [read, False, None]
         self.queue.append(entry)
-        if (read.is_unmapped or read.is_secondary or read.is_supplementary
-                or not read.is_paired or not read.has_tag("CB")):
+        cell = None
+        if not (read.is_unmapped or read.is_secondary or read.is_supplementary
+                or not read.is_paired):
+            cell = _tag(read, "CB")
+        if cell is None:
             self._per_read(entry, position, start)
         elif read.mate_is_unmapped:
             if position is None:
@@ -260,23 +280,24 @@ class MoleculeDedup:
                 self.sequence += 1
                 heapq.heappush(self.singles, (
                     position + SINGLE_LOOKAHEAD, self.sequence, entry,
-                    (position, read.is_reverse, self._molecule(read)),
+                    (position, read.is_reverse, self._molecule(entry, cell)),
                 ))
         else:
-            first = self.pending.pop(read.query_name, None)
-            length = int(read.get_tag("fL")) if read.has_tag("fL") else 0
+            name = read.query_name
+            first = self.pending.pop(name, None)
+            length = int(_tag(read, "fL", 0))
             if first is not None:
                 self._settle_pair(first[0], first[1], entry, position, start)
-            elif read.query_name in self.early:
+            elif name in self.early:
                 self._join_early(entry, position, start)
             elif 0 < length < self.width:
-                self.pending[read.query_name] = (entry, position, start)
-                self.pending_order.append((start, read.query_name))
+                self.pending[name] = (entry, position, start)
+                self.pending_order.append((start, name))
             else:
                 self._per_read(entry, position, start)
             if (first is not None or length) and position is not None \
                     and not read.is_qcfail:
-                self._register_end((position, read.is_reverse, self._molecule(read)), start)
+                self._register_end((position, read.is_reverse, self._molecule(entry, cell)), start)
 
         self._expire(start)
         return self._release()
@@ -301,12 +322,12 @@ class MoleculeDedup:
                 forward, reverse = (end_b, end_a) if a.is_reverse else (end_a, end_b)
             else:
                 forward, reverse = sorted((end_a, end_b))
-            molecule = self._molecule(a)
+            molecule = self._molecule(first)
             rank = self.window.rank(start, ("pair", forward, reverse, molecule))
             # Cut sites are estimates: a base more clipped can move one to the
             # next motif, and a mate without one stands in its aligned end. The
             # span the store writes is exact. Copies alike in either are one.
-            rank = max(rank, self._span_rank(a, start))
+            rank = max(rank, self._span_rank(first, start))
             stamp_rank(a, rank)
             stamp_rank(b, rank)
         first[1] = second[1] = True
@@ -318,22 +339,35 @@ class MoleculeDedup:
             stamp_rank(entry[0], rank)
             entry[1] = True
         elif position is not None and fragment_interval(entry[0]) is not None:
-            stamp_rank(entry[0], self._span_rank(entry[0], start))
+            stamp_rank(entry[0], self._span_rank(entry, start))
             entry[1] = True
         else:
             self._per_read(entry, position, start)
 
-    def _span_rank(self, read: pysam.AlignedSegment, start: int) -> int:
-        return self.window.rank(start, ("span", *fragment_interval(read), self._molecule(read)))
+    def _span_rank(self, entry: list, start: int) -> int:
+        return self.window.rank(
+            start, ("span", *fragment_interval(entry[0]), self._molecule(entry)))
 
-    def _molecule(self, read: pysam.AlignedSegment) -> tuple:
-        """Cell, the two ends' epitopes in either order, and haplotype."""
-        ep = str(read.get_tag("ep")) if read.has_tag("ep") else ""
-        pair = self.dpm_pairs.get(ep)
-        if pair is None:
-            pair = self.dpm_pairs[ep] = tuple(sorted(ep.split(EPITOPE_PAIR_DELIMITER))) if ep else ()
-        return (str(read.get_tag("CB")), pair,
-                read.get_tag("HP") if read.has_tag("HP") else None)
+    def _molecule(self, entry: list, cell=None) -> tuple:
+        """Cell, the two ends' epitopes in either order, and haplotype.
+
+        Worked out once per read and kept on its queue entry: a pair's first
+        mate is asked for it up to three times (its end, the pair key, the
+        span key), and each time cost three tag scans.
+        """
+        molecule = entry[2]
+        if molecule is None:
+            read = entry[0]
+            ep = _tag(read, "ep")
+            ep = "" if ep is None else str(ep)
+            pair = self.dpm_pairs.get(ep)
+            if pair is None:
+                pair = self.dpm_pairs[ep] = tuple(sorted(ep.split(EPITOPE_PAIR_DELIMITER))) if ep else ()
+            if cell is None:
+                cell = read.get_tag("CB")
+            molecule = entry[2] = (str(cell), pair,
+                                   read.get_tag("HP") if read.has_tag("HP") else None)
+        return molecule
 
     def _settle_single(self, entry: list, key: tuple, start: int) -> None:
         found = self.ends.get(key)
@@ -386,7 +420,7 @@ class MoleculeDedup:
             del self.pending[read.query_name]
             rank = None
             if first[1] is not None:
-                rank = self._span_rank(read, start)
+                rank = self._span_rank(entry, start)
                 stamp_rank(read, rank)
             entry[1] = True
             self.early[read.query_name] = rank
@@ -559,7 +593,21 @@ def demux_rejection_reason(has_cell_barcode: bool, has_umi: bool, read_has_umi: 
 
 def demultiplexed(read: pysam.AlignedSegment) -> bool:
     """Whether the demultiplexer resolved this read's barcodes completely."""
-    return read.has_tag("OK") and read.get_tag("OK") == 1
+    return _tag(read, "OK") == 1
+
+
+def _tag(read: pysam.AlignedSegment, name: str, default=None):
+    """A tag's value, or `default` when the read does not carry it.
+
+    One scan of the record. ``has_tag`` followed by ``get_tag`` is two, and
+    these lookups were a quarter of the duplicate ranking's time. For a tag
+    most reads carry; one most reads lack is cheaper to test with has_tag,
+    which does not raise.
+    """
+    try:
+        return read.get_tag(name)
+    except KeyError:
+        return default
 
 
 class ReadStatistics:
@@ -595,9 +643,9 @@ class ReadStatistics:
 
     def add(self, read: pysam.AlignedSegment, demux_failed: bool) -> None:
         counter, unmapped, mapped, duplicate, passed, qcfail = self._labels_for(
-            str(read.get_tag("LB")) if read.has_tag("LB") else "unknown",
-            str(read.get_tag("dt")) if read.has_tag("dt") else "unknown",
-            str(read.get_tag("ep")) if read.has_tag("ep") else "unknown_epitope",
+            str(_tag(read, "LB", "unknown")),
+            str(_tag(read, "dt", "unknown")),
+            str(_tag(read, "ep", "unknown_epitope")),
         )
 
         counter["reads"] += 1
@@ -606,8 +654,7 @@ class ReadStatistics:
         else:
             counter[mapped] += 1
             if read.is_qcfail:
-                reason = read.get_tag("RR") if read.has_tag("RR") else "unknown"
-                counter[f"{qcfail}{reason}"] += 1
+                counter[f"{qcfail}{_tag(read, 'RR', 'unknown')}"] += 1
             elif read.is_duplicate:
                 counter[duplicate] += 1
             else:
@@ -615,10 +662,11 @@ class ReadStatistics:
         # In paired-end mode every fragment contributes two records, so a
         # separate fragment count is needed for anything that should not be
         # doubled.
-        if read.has_tag("cM") and read.get_tag("cM") == 1:
+        if _tag(read, "cM") == 1:
             counter["fragments"] += 1
-        if read.is_paired and read.has_tag("mT"):
-            counter[f"pairs>{read.get_tag('mT')}"] += 1
+        topology = _tag(read, "mT") if read.is_paired else None
+        if topology is not None:
+            counter[f"pairs>{topology}"] += 1
             # A subset of pairs>cis, not a fourth topology: these are the
             # pairs the aligner called trans and a score tie overturned.
             if read.has_tag(RESCUE_TAG):
@@ -828,7 +876,7 @@ def dedup_key(read: pysam.AlignedSegment, position: int) -> tuple:
     """
     return (
         position,
-        read.get_tag("BC") if read.has_tag("BC") else "",
+        _tag(read, "BC", ""),
         read.get_tag("HP") if read.has_tag("HP") else None,
         (read.next_reference_id, read.next_reference_start) if read.is_paired else (),
     )
@@ -850,11 +898,14 @@ def dedup_position(read: pysam.AlignedSegment) -> int | None:
     (``mate_no_motif_nearby``): ranked ahead of a passing copy, that qcfailed
     record would mark the passing one as the duplicate.
     """
-    if not read.has_tag("DS"):
+    position = _tag(read, "DS")
+    if position is None:
         return None
-    if read.has_tag("RR") and read.get_tag("RR") == MATE_NO_MOTIF:
+    # RR is only ever written together with the qcfail flag, and the flag is
+    # free to read where the tag is a scan of the record.
+    if read.is_qcfail and _tag(read, "RR") == MATE_NO_MOTIF:
         return None
-    return int(read.get_tag("DS"))
+    return int(position)
 
 
 class DedupPass:
@@ -873,6 +924,11 @@ class DedupPass:
         self.window = DedupWindow() if deduplicate and transcriptomic else None
         self.molecules = MoleculeDedup() if deduplicate and not transcriptomic else None
         self.statistics = ReadStatistics()
+        #: [start, end) of the contig range this pass owns, or None when it
+        #: owns every read it is given. A range is ranked with the reads
+        #: around it (regions.iter_with_context); those are ranked, so the
+        #: state is right, but neither returned nor counted.
+        self.bounds: tuple[int, int] | None = None
 
     def push(self, read: pysam.AlignedSegment) -> list:
         """Take one read; return the reads that are settled, in arrival order."""
@@ -886,8 +942,12 @@ class DedupPass:
         return self._counted(self.molecules.flush() if self.molecules is not None else [])
 
     def _counted(self, reads: list) -> list:
+        if self.bounds is not None:
+            start, end = self.bounds
+            reads = [read for read in reads if start <= read.reference_start < end]
+        add = self.statistics.add
         for read in reads:
-            self.statistics.add(read, not demultiplexed(read))
+            add(read, not demultiplexed(read))
         return reads
 
 
@@ -1114,6 +1174,9 @@ class _Work:
     stage: str = "dedup"
     #: Rough record count, used only to start the longest units first.
     weight: int = 0
+    #: htslib compression threads for this unit's output. Compression is a
+    #: third of a ranking worker's time when the Python thread does it too.
+    threads: int = 1
 
 
 def _shard_path(out_dir: str, region: Region | None) -> str:
@@ -1152,12 +1215,28 @@ def _run_work(work: _Work) -> tuple[list[str], dict, dict]:
     if work.stage == "dedup" or work.options.deduplicate:
         ranker = DedupPass(work.options.transcriptomic, work.options.deduplicate)
 
-    path = _shard_path(work.out_dir, work.region)
+    region = work.region
+    if region is not None and region.span is not None and (tagger is not None or ranker is None):
+        # Only ranking rebuilds its state from the reads around a range; a
+        # tagger would count those reads a second time.
+        raise ValueError(f"stage {work.stage!r} cannot run on a range of a contig "
+                         f"({region.label}); plan it with split_contigs=False")
+
+    path = _shard_path(work.out_dir, region)
     with pysam.AlignmentFile(work.bam_in) as infile:
-        stream = iter_region(infile, work.region) if work.region else infile
-        with pysam.AlignmentFile(path, "wb", header=work.header) as outfile:
-            for read in stream:
-                records += 1
+        if region is None:
+            stream = ((read, True) for read in infile)
+        else:
+            # A range is ranked with the reads around it, which rebuild the
+            # window the serial pass would have arrived with and settle the
+            # range's last reads; only the range's own are written and counted.
+            stream = iter_with_context(infile, region, RANGE_CONTEXT_BEFORE, RANGE_CONTEXT_AFTER)
+            if region.span is not None:
+                ranker.bounds = region.span
+        with pysam.AlignmentFile(path, "wb", header=work.header,
+                                 threads=max(1, work.threads)) as outfile:
+            for read, own in stream:
+                records += own
                 if tagger is not None:
                     read = tagger.process(read)
                 if ranker is None:
@@ -1178,13 +1257,18 @@ def _run_work(work: _Work) -> tuple[list[str], dict, dict]:
     return written, dict(statistics.counts), dict(lengths)
 
 
-def _plan_work(bam_in, out_dir, header, options, processes, genes, stage):
-    """Split the file into units, or a single whole-file unit if it cannot be."""
-    regions = plan(str(bam_in), processes)
+def _plan_work(bam_in, out_dir, header, options, processes, genes, stage, threads=1):
+    """Split the file into units, or a single whole-file unit if it cannot be.
+
+    Only ranking alone ("dedup") cuts contigs into ranges: it rebuilds its
+    window from the reads before a range. Tagging counts every read it sees,
+    so it keeps contigs whole.
+    """
+    regions = plan(str(bam_in), processes, split_contigs=(stage == "dedup"))
     if regions is None:
         return [_Work(bam_in=str(bam_in), out_dir=out_dir, header=header,
                       options=options, region=None, genes=list(genes),
-                      stage=stage, weight=1)]
+                      stage=stage, weight=1, threads=threads)]
 
     genes_by_contig: dict[str, list] = defaultdict(list)
     for gene in genes:
@@ -1193,7 +1277,7 @@ def _plan_work(bam_in, out_dir, header, options, processes, genes, stage):
     return [
         _Work(
             bam_in=str(bam_in), out_dir=out_dir, header=header, options=options,
-            region=region, stage=stage, weight=region.weight,
+            region=region, stage=stage, weight=region.weight, threads=threads,
             genes=[g for contig in (region.contigs or ())
                    for g in genes_by_contig.get(contig, [])],
         )
@@ -1264,14 +1348,14 @@ def _read_header(bam_in: str, threads: int) -> dict:
 
 
 def _stage_over_merged(bam_in, bam_out, options, processes, threads, genes, stage):
-    header = _read_header(bam_in, threads)
-    # One kit record, however many chunk headers samtools merge stacked up.
-    header = with_kit_record(header, options.config.kit_record() if options.config
-                             else kit_record_from_header(header))
+    header = _merged_header(bam_in, options.config, threads)
     warn_if_naming_differs([s["SN"] for s in header.get("SQ", [])], genes)
     out_dir = f"{bam_out}.parts"
     os.makedirs(out_dir, exist_ok=True)
-    units = _plan_work(bam_in, out_dir, header, options, processes, genes, stage)
+    # Ranking hands each worker's output its own compression threads: written
+    # by the worker's Python thread, compression was a third of its time.
+    units = _plan_work(bam_in, out_dir, header, options, processes, genes, stage,
+                       threads=threads if stage == "dedup" else 1)
     if len(units) == 1 and units[0].region is None and processes > 1:
         print("input BAM is not indexed; running on a single core", file=sys.stderr)
     parts, statistics, fragment_lengths = _run_all(units, processes)
@@ -1286,6 +1370,24 @@ def _stage_over_merged(bam_in, bam_out, options, processes, threads, genes, stag
     }
 
 
+def _dedup_options(deduplicate: bool, transcriptomic: bool) -> TagOptions:
+    """Options for ranking alone: it reads everything else off the record."""
+    return TagOptions(
+        config=None, fasta="", motifs=(), min_mapping_quality=0,
+        upstream=0, downstream=0, clip_by_mate=None, single_end_mate="R1",
+        deduplicate=deduplicate, transcriptomic=transcriptomic,
+        max_fragment_length=DEFAULT_MAX_FRAGMENT_LENGTH,
+    )
+
+
+def _merged_header(bam_in: str, config: AdapterConfig | None, threads: int = 1) -> dict:
+    """The tagged BAM's header: the merged one, with one kit record."""
+    header = _read_header(bam_in, threads)
+    # One kit record, however many chunk headers samtools merge stacked up.
+    return with_kit_record(header, config.kit_record() if config
+                           else kit_record_from_header(header))
+
+
 def dedup_bam(
     bam_in: str,
     bam_out: str,
@@ -1294,20 +1396,19 @@ def dedup_bam(
     threads: int = 1,
     processes: int = 1,
 ) -> dict:
-    """Rank duplicates over the merged library and count what came out.
+    """Rank duplicates over the merged library in one process pool.
+
+    The pipeline ranks one range per task instead, merged straight out of
+    the chunks (:mod:`epidex.range_task`); this is the in-process form of the
+    same work, and the reference the tests hold that to.
 
     Output is coordinate-sorted by construction: a contig's reads keep the
     order they arrived in and the shards are concatenated in header order, so
     no sort follows this.
     """
-    options = TagOptions(
-        config=None, fasta="", motifs=(), min_mapping_quality=0,
-        upstream=0, downstream=0, clip_by_mate=None, single_end_mate="R1",
-        deduplicate=deduplicate, transcriptomic=transcriptomic,
-        max_fragment_length=DEFAULT_MAX_FRAGMENT_LENGTH,
-    )
     return _stage_over_merged(
-        bam_in, bam_out, options, processes, threads, [], "dedup"
+        bam_in, bam_out, _dedup_options(deduplicate, transcriptomic),
+        processes, threads, [], "dedup"
     )
 
 
@@ -1438,13 +1539,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--bam-in", required=True, help="'-' reads a stream")
     parser.add_argument("--bam-out", help="'-' writes a stream; not used by --stage measure")
-    parser.add_argument("--stage", default="all", choices=("all", "chunk", "dedup", "measure"),
+    parser.add_argument("--stage", default="all",
+                        choices=("all", "chunk", "measure"),
                         help="'chunk' tags one aligned chunk and leaves duplicate "
-                             "ranking alone; 'dedup' ranks duplicates over the "
-                             "merged library and writes the statistics; 'all' does "
-                             "both in one pass over a merged BAM; 'measure' reads "
-                             "an aligned chunk and writes --clip-out, the bases "
-                             "each mate's adapter block runs past the layout.")
+                             "ranking alone; the pipeline ranks the library one "
+                             "range at a time (epidex-range). 'all' tags and "
+                             "ranks in one pass over a merged BAM; 'measure' "
+                             "reads an aligned chunk and writes --clip-out, the "
+                             "bases each mate's adapter block runs past the "
+                             "layout.")
     parser.add_argument("--clip-out",
                         help="--stage measure: YAML to write the measured offsets to")
     parser.add_argument("--clip-offsets",
@@ -1474,9 +1577,6 @@ def main(argv: list[str] | None = None) -> int:
                              "paired records, which carry the flag themselves.")
     parser.add_argument("--gtf", help="Gene annotation (GTF), required for cDNA")
     parser.add_argument("--modality", default="gDNA", help="gDNA, cDNA or gDNA_negative_control")
-    parser.add_argument("--single-cell", action="store_true",
-                        help="Deduplicate. Only needed by --stage dedup, which has "
-                             "no adapter configuration to infer it from.")
     parser.add_argument("--sample-default",
                         help="Sample name for fragments whose barcode carries no "
                              "SAMPLE attribute, i.e. bulk libraries. Single-cell "
@@ -1493,10 +1593,6 @@ def main(argv: list[str] | None = None) -> int:
                         help="Path to write the fragment-length histogram (YAML). Only "
                              "concordant same-contig pairs contribute, so trans and "
                              "religated pairs do not distort it.")
-    parser.add_argument("--fragment-lengths-in", action="append", default=None,
-                        help="Per-chunk histograms to sum into --fragment-lengths; "
-                             "repeatable. Used by --stage dedup, whose own pass no "
-                             "longer sees a fragment before it was counted.")
     parser.add_argument("--max-fragment-length", type=int,
                         default=DEFAULT_MAX_FRAGMENT_LENGTH,
                         help="Pairs spanning more than this are treated as religated "
@@ -1512,139 +1608,104 @@ def main(argv: list[str] | None = None) -> int:
                              "constraint. Without the rescue stage no read carries "
                              "mR and this does nothing.")
     parser.add_argument("--threads", type=int, default=1,
-                        help="htslib (de)compression threads, used by the "
-                             "read-group scan and the single-core fallback.")
+                        help="htslib (de)compression threads: the read-group "
+                             "scan and the single-core fallback.")
     parser.add_argument("--processes", type=int, default=1,
-                        help="Worker processes to run on. Work is split by "
-                             "contig, which is exact: cut sites come from the "
-                             "reference alone and duplicate ranking is already "
-                             "contig-local. Needs an indexed BAM; without one it "
-                             "falls back to a single core.")
+                        help="Worker processes to run on (--stage all). Work is "
+                             "split by contig, which is exact: cut sites come "
+                             "from the reference alone and duplicate ranking is "
+                             "already contig-local. Needs an indexed BAM; "
+                             "without one it falls back to a single core.")
     args = parser.parse_args(argv)
 
-    if args.stage == "dedup":
-        if not args.bam_out:
-            parser.error("--stage dedup needs --bam-out")
-        # Whether to deduplicate comes from the same place it did when tagging
-        # was one pass -- the adapter configuration -- rather than from a
-        # separate flag that could drift away from it. --single-cell is for
-        # callers that have no configuration to hand.
-        deduplicate = (
-            AdapterConfig.from_file(args.config).is_single_cell
-            if args.config else args.single_cell
-        )
-        result = dedup_bam(
-            bam_in=args.bam_in,
-            bam_out=args.bam_out,
-            deduplicate=deduplicate,
-            transcriptomic=args.modality == "cDNA",
-            threads=args.threads,
-            processes=args.processes,
-        )
-        # Counted per chunk, where the pairs were still intact, and summed here.
-        result.pop("fragment_lengths", None)
-        lengths = _sum_fragment_lengths(args.fragment_lengths_in)
+    # The reference is only read to find cut sites, so a prebuilt cache
+    # stands in for it -- which is how the chunk stage runs without
+    # staging a 900 MB FASTA into every one of 68 tasks.
+    if not args.config:
+        parser.error(f"--stage {args.stage} needs --config")
+    if not (args.fasta or args.cut_sites):
+        parser.error(f"--stage {args.stage} needs --fasta or --cut-sites")
+    config = AdapterConfig.from_file(args.config)
+
+    try:
+        adapter_clip = parse_adapter_clip(args.adapter_clip_length, config)
+    except ValueError as problem:
+        parser.error(f"--adapter-clip-length: {problem}")
+    offsets = read_clip_offsets(args.clip_offsets)
+    if adapter_clip is None:
+        span = {
+            mate: sorted({config.adapter_prefix_length(mate, slots)
+                          + (offsets or {}).get(mate, 0)
+                          for slots in config.every_barcode_combination(mate)})
+            for mate in ("R1", "R2")
+        }
+        print(f"adapter clip length, derived per read: "
+              f"R1 {_span(span['R1'])}, R2 {_span(span['R2'])} bp "
+              f"(measured offsets: {offsets or 'none'})", file=sys.stderr)
     else:
-        # The reference is only read to find cut sites, so a prebuilt cache
-        # stands in for it -- which is how the chunk stage runs without
-        # staging a 900 MB FASTA into every one of 68 tasks.
-        if not args.config:
-            parser.error(f"--stage {args.stage} needs --config")
-        if not (args.fasta or args.cut_sites):
-            parser.error(f"--stage {args.stage} needs --fasta or --cut-sites")
-        config = AdapterConfig.from_file(args.config)
+        print(f"adapter clip length, fixed: {adapter_clip} bp", file=sys.stderr)
 
-        try:
-            adapter_clip = parse_adapter_clip(args.adapter_clip_length, config)
-        except ValueError as problem:
-            parser.error(f"--adapter-clip-length: {problem}")
-        offsets = read_clip_offsets(args.clip_offsets)
-        if adapter_clip is None:
-            span = {
-                mate: sorted({config.adapter_prefix_length(mate, slots)
-                              + (offsets or {}).get(mate, 0)
-                              for slots in config.every_barcode_combination(mate)})
-                for mate in ("R1", "R2")
-            }
-            print(f"adapter clip length, derived per read: "
-                  f"R1 {_span(span['R1'])}, R2 {_span(span['R2'])} bp "
-                  f"(measured offsets: {offsets or 'none'})", file=sys.stderr)
-        else:
-            print(f"adapter clip length, fixed: {adapter_clip} bp", file=sys.stderr)
-
-        options = tag_options(
-            config=config,
-            fasta=args.fasta or "",
-            motifs=tuple(args.motif) if args.motif else DEFAULT_MOTIFS,
-            min_mapping_quality=args.min_mapping_quality,
-            upstream=args.max_motif_distance_upstream,
-            downstream=args.max_motif_distance_downstream,
-            adapter_clip_length=adapter_clip,
-            # The chunk stage never ranks duplicates: the library is not
-            # assembled yet, so the answer would be wrong rather than partial.
-            deduplicate=False if args.stage == "chunk" else None,
-            read_mode=args.read_mode,
-            modality=args.modality,
-            max_fragment_length=args.max_fragment_length,
-            sample_default=args.sample_default,
-            cut_sites=args.cut_sites,
-            rescue_passes_mapq=args.rescue_passes_mapq,
-            require_mate_cut_site=args.require_mate_cut_site,
-            clip_offset=offsets,
-            genome=args.genome,
-            library=args.library,
+    options = tag_options(
+        config=config,
+        fasta=args.fasta or "",
+        motifs=tuple(args.motif) if args.motif else DEFAULT_MOTIFS,
+        min_mapping_quality=args.min_mapping_quality,
+        upstream=args.max_motif_distance_upstream,
+        downstream=args.max_motif_distance_downstream,
+        adapter_clip_length=adapter_clip,
+        # The chunk stage never ranks duplicates: the library is not
+        # assembled yet, so the answer would be wrong rather than partial.
+        deduplicate=False if args.stage == "chunk" else None,
+        read_mode=args.read_mode,
+        modality=args.modality,
+        max_fragment_length=args.max_fragment_length,
+        sample_default=args.sample_default,
+        cut_sites=args.cut_sites,
+        rescue_passes_mapq=args.rescue_passes_mapq,
+        require_mate_cut_site=args.require_mate_cut_site,
+        clip_offset=offsets,
+        genome=args.genome,
+        library=args.library,
+    )
+    if args.stage == "measure":
+        if not args.clip_out:
+            parser.error("--stage measure needs --clip-out")
+        mates = measure_clip_offsets(args.bam_in, options)
+        with open(args.clip_out, "w") as handle:
+            yaml.safe_dump({"window": MEASURE_WINDOW, "min_reads": MEASURE_MIN_READS,
+                            "mates": mates}, handle, default_flow_style=False)
+        for mate, entry in mates.items():
+            print(f"{mate}: offset {entry['offset']} "
+                  f"({entry['reads_at_offset']}/{entry['reads']} reads, "
+                  f"measured={entry['measured']})", file=sys.stderr)
+        return 0
+    if not args.bam_out:
+        parser.error(f"--stage {args.stage} needs --bam-out")
+    if args.require_mate_cut_site and args.stage != "chunk":
+        # The whole-file stage walks a coordinate-sorted BAM, where a pair's
+        # mates can sit on different contigs in different workers. Refusing
+        # is better than quietly not applying a gate that was asked for.
+        parser.error("--require-mate-cut-site needs name-grouped input: "
+                     "use --stage chunk")
+    if args.stage == "chunk":
+        lengths = dict(sorted(tag_chunk(
+            args.bam_in, args.bam_out, options,
+            load_genes(args.gtf, options),
+            write_mode="wb0" if args.bam_out == "-" else "wb",
+        ).items()))
+        result = {"overall_statistics": {}}
+    else:
+        result = _stage_over_merged(
+            args.bam_in, args.bam_out, options, args.processes, args.threads,
+            load_genes(args.gtf, options), "tag",
         )
-        if args.stage == "measure":
-            if not args.clip_out:
-                parser.error("--stage measure needs --clip-out")
-            mates = measure_clip_offsets(args.bam_in, options)
-            with open(args.clip_out, "w") as handle:
-                yaml.safe_dump({"window": MEASURE_WINDOW, "min_reads": MEASURE_MIN_READS,
-                                "mates": mates}, handle, default_flow_style=False)
-            for mate, entry in mates.items():
-                print(f"{mate}: offset {entry['offset']} "
-                      f"({entry['reads_at_offset']}/{entry['reads']} reads, "
-                      f"measured={entry['measured']})", file=sys.stderr)
-            return 0
-        if not args.bam_out:
-            parser.error(f"--stage {args.stage} needs --bam-out")
-        if args.require_mate_cut_site and args.stage != "chunk":
-            # The whole-file stage walks a coordinate-sorted BAM, where a pair's
-            # mates can sit on different contigs in different workers. Refusing
-            # is better than quietly not applying a gate that was asked for.
-            parser.error("--require-mate-cut-site needs name-grouped input: "
-                         "use --stage chunk")
-        if args.stage == "chunk":
-            lengths = dict(sorted(tag_chunk(
-                args.bam_in, args.bam_out, options,
-                load_genes(args.gtf, options),
-                write_mode="wb0" if args.bam_out == "-" else "wb",
-            ).items()))
-            result = {"overall_statistics": {}}
-        else:
-            result = _stage_over_merged(
-                args.bam_in, args.bam_out, options, args.processes, args.threads,
-                load_genes(args.gtf, options), "tag",
-            )
-            lengths = result.pop("fragment_lengths")
+        lengths = result.pop("fragment_lengths")
 
     if args.statistics:
         with open(args.statistics, "w") as handle:
             yaml.safe_dump(result, handle, default_flow_style=False)
     if args.fragment_lengths:
-        # Three things in one file, because the question they answer is one
-        # question: the histogram, what it summarises to, and what a complete
-        # digest of this reference would have given. A library whose observed
-        # median sits well above the in-silico one is under-digested; one that
-        # sits below it has lost its long fragments in cleanup.
-        payload: dict = {
-            "fragment_lengths": lengths,
-            "statistics": distribution_statistics(lengths),
-        }
-        if args.cut_sites:
-            payload["in_silico_digest"] = digest_summary(args.cut_sites)
-        with open(args.fragment_lengths, "w") as handle:
-            yaml.safe_dump(payload, handle, default_flow_style=False, sort_keys=True)
+        write_fragment_lengths(args.fragment_lengths, lengths, args.cut_sites)
     for key, counts in result["overall_statistics"].items():
         print(f"{key}: {counts.get('reads', 0)} reads", file=sys.stderr)
     return 0
@@ -1690,7 +1751,27 @@ def parse_adapter_clip(value, config: AdapterConfig) -> dict[str, int] | None:
     return clips
 
 
-def _sum_fragment_lengths(paths: Sequence[str] | None) -> dict[int, int]:
+def write_fragment_lengths(path: str, lengths: dict[int, int],
+                           cut_sites: str | None = None) -> None:
+    """The fragment-length histogram, its summary, and the in-silico digest.
+
+    Three things in one file, because the question they answer is one
+    question: the histogram, what it summarises to, and what a complete
+    digest of this reference would have given. A library whose observed
+    median sits well above the in-silico one is under-digested; one that
+    sits below it has lost its long fragments in cleanup.
+    """
+    payload: dict = {
+        "fragment_lengths": lengths,
+        "statistics": distribution_statistics(lengths),
+    }
+    if cut_sites:
+        payload["in_silico_digest"] = digest_summary(cut_sites)
+    with open(path, "w") as handle:
+        yaml.safe_dump(payload, handle, default_flow_style=False, sort_keys=True)
+
+
+def sum_fragment_lengths(paths: Sequence[str] | None) -> dict[int, int]:
     """Add up the per-chunk histograms the tagging stage wrote."""
     total: Counter[int] = Counter()
     for path in paths or []:

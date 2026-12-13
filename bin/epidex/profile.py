@@ -19,13 +19,11 @@ from __future__ import annotations
 
 import argparse
 import csv
-import multiprocessing
 import sys
 from collections import Counter
 
 import pysam
 
-from .regions import iter_region, plan
 
 #: What a read with no tag of that kind is called in the tables, so a row is
 #: never silently dropped.
@@ -113,35 +111,17 @@ class Profile:
         self.rz.update(other.rz)
 
 
-def _run_region(job):
-    bam_path, region = job
+def collect(bam_path: str) -> Profile:
+    """One profile over the whole file.
+
+    Every counter is a sum over reads, so the profiles of the ranges of a
+    library sum to exactly the whole library's (:mod:`epidex.range_task`).
+    """
     profile = Profile()
     with pysam.AlignmentFile(bam_path) as handle:
-        for read in (iter_region(handle, region) if region else handle):
+        for read in handle:
             profile.add(read)
     return profile
-
-
-def collect(bam_path: str, processes: int = 1) -> Profile:
-    """One profile over the whole file, contig-parallel where it can be.
-
-    Falls back to a single pass when the BAM has no index or one worker was
-    asked for, so the answer is identical rather than merely similar: every
-    counter is a sum over reads and no read is counted twice.
-    """
-    regions = plan(bam_path, processes) if processes > 1 else None
-    if not regions or len(regions) < 2:
-        return _run_region((bam_path, None))
-
-    jobs = [(bam_path, region) for region in regions]
-    context = multiprocessing.get_context("spawn")
-    with context.Pool(processes=min(processes, len(jobs))) as pool:
-        parts = pool.map(_run_region, jobs)
-
-    total = Profile()
-    for part in parts:
-        total.merge(part)
-    return total
 
 
 def _write(path: str, header: list[str], rows) -> int:
@@ -181,14 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bam-in", required=True)
     parser.add_argument("--od-histogram", help="CSV: oD per mate")
     parser.add_argument("--rz-counts", help="CSV: motif counts per sample and epitope")
-    parser.add_argument("--processes", type=int, default=1,
-                        help="Contig groups scanned in parallel")
     args = parser.parse_args(argv)
 
     if not (args.od_histogram or args.rz_counts):
         parser.error("nothing to do: give at least one output path")
 
-    profile = collect(args.bam_in, args.processes)
+    profile = collect(args.bam_in)
 
     if args.od_histogram:
         n = write_od(profile, args.od_histogram)

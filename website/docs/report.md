@@ -149,7 +149,9 @@ keyed on genome and optionally on sample, so one file serves a run where a
 mouse ESC reference belongs to the mESCs sample only and a set of human genome
 features to every hg38 sample. A presets file is site data -- it names files
 on your storage -- so it lives outside the repository or untracked in
-`notebooks/presets/`. An example of what one covers:
+`notebooks/presets/`. Its BED files may be plain, gzipped (`.bed.gz`, bgzip
+included) or a `.zip` holding one `.bed`, as downloaded. An example of what
+one covers:
 
 | Genome, sample | FRiP | Reference tracks | Tornado region sets |
 |---|---|---|---|

@@ -13,7 +13,6 @@ Bin names are ``<contig>:<start>-<end>`` using the reference's own contig names.
 from __future__ import annotations
 
 import argparse
-import gzip
 import sys
 from collections import defaultdict
 from collections.abc import Iterable
@@ -22,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from .core import (KIT_RECORD_UNS_KEY, contig_alias, kit_record_from_bams, kit_record_from_uns,
-                   merge_kit_records)
+                   merge_kit_records, open_bed)
 
 from .cells import read_whitelist
 from .counting import build_bins, count_bam, sample_of_split, stack_by_cell, write_per_sample
@@ -45,6 +44,8 @@ def read_blacklist(
 ) -> dict[str, list[tuple[int, int]]]:
     """BED intervals to exclude, grouped by contig and sorted.
 
+    ``path`` may be plain, gzipped or a zip archive holding one BED (open_bed).
+
     ``known_contigs`` is the reference's own contig list, used to reconcile
     naming. Published blacklists are UCSC-named (chr1) while Ensembl
     assemblies are not (1), so without this every interval matches no contig
@@ -55,8 +56,7 @@ def read_blacklist(
         return {}
     known = set(known_contigs or ())
     regions: dict[str, list[tuple[int, int]]] = defaultdict(list)
-    opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rt") as handle:
+    with open_bed(path) as handle:
         for line in handle:
             if line.startswith(("#", "track", "browser")) or not line.strip():
                 continue
@@ -79,7 +79,7 @@ class MatrixFootprint:
     """Which cut sites a tile matrix counts: on the chromosome set, and not in
     a blacklisted bin.
 
-    One definition, used by TILES to zero its bins and by SPLIT_BY_EPITOPE to
+    One definition, used by TILES to zero its bins and by the epitope split to
     tally, per cell, the counts the matrices will actually hold -- so the cell
     whitelist is decided on the same counts it is then applied to. A bin is
     blacklisted when any blacklist interval overlaps it at all, the whole bin

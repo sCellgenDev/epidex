@@ -166,7 +166,7 @@ only.
 They are **not counted**. A gDNA fragment in a transcript matrix is not a lost
 UMI, it is the wrong molecule, and keeping it would import chromatin signal into
 the RNA modality. They are flagged rather than dropped: present in full in the
-merged tagged BAM, excluded from everything that counts, and **counted
+tagged reads, excluded from everything that counts, and **counted
 separately from `barcode_incomplete`** in the tagstats — which is the point. The
 two used to share one name, and the carry-over rate was invisible inside a
 number that also included reads whose barcodes genuinely failed.

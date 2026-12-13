@@ -70,7 +70,8 @@ class References {
     static final List<String> FASTA_GLOBS     = ['*.fa.gz', '*.fasta.gz', '*.fa', '*.fasta']
     // A GTF is preferred; a GFF3 is converted to one on first use (GFF_TO_GTF).
     static final List<String> GTF_GLOBS       = ['*.gtf.gz', '*.gtf', '*.gff3.gz', '*.gff3', '*.gff.gz', '*.gff']
-    static final List<String> BLACKLIST_GLOBS = ['*blacklist*.bed.gz', '*blacklist*.bed']
+    // A zip archive holding one BED is read as is (epidex.core.open_bed).
+    static final List<String> BLACKLIST_GLOBS = ['*blacklist*.bed.gz', '*blacklist*.bed', '*blacklist*.zip']
 
     /** Whether an annotation is GFF (converted to GTF before use) rather than GTF. */
     static boolean isGff(Object annotation) {

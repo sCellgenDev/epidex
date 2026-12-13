@@ -7,8 +7,10 @@ are styled in docs/stylesheets/extra.css (section "Workflow diagram").
 
 Each line is one modality. A station on a line means that line's reads go
 through the step; a line passing a column without a station skips it. Between
-"Split into chunks" and "Merge" each line runs as three thin tracks: those
-steps run once per chunk, in parallel.
+"Split into chunks" and "Rank duplicates" each line runs as three thin
+tracks: those steps run once per chunk, in parallel. Ranking, the epitope split
+and the statistics then run once per range of the library, also in parallel,
+and nothing merges the library into one BAM; the tagged BAM is opt-in.
 
     python3 make_workflow_diagram.py                 # writes the include
     python3 make_workflow_diagram.py --preview DIR   # also light/dark PNGs (needs cairosvg)
@@ -96,7 +98,7 @@ def modality(y, cls, on_index):
                 station(x, y + dy, r=4.2, optional=optional)
     capsule(SPLIT_X, y - D - 7, y + D + 7)
     capsule(MERGE_X, y - D - 7, y + D + 7)
-    output(MERGE_X, y + D + 9, ("tagged", "BAM"))
+    output(MERGE_X, y + D + 9, ("tagged BAM", "opt-in"))
     for x, _name, on_g, on_c, optional, out in AFTER:
         if (on_g, on_c)[on_index]:
             station(x, y, optional=optional)
@@ -132,7 +134,7 @@ def draw() -> str:
     label(SPLIT_X - 4, top - 6, "Split into chunks")
     for x, name, *_ in COLUMNS:
         label(x - 2, top, name)
-    label(MERGE_X - 4, top - 6, "Merge, deduplicate")
+    label(MERGE_X - 4, top - 6, "Rank duplicates")
     for x, name, *_ in AFTER:
         label(x - 2, G - 12, name)
     label(MUDATA_X - 2, M - 22, "MuData")
@@ -165,8 +167,8 @@ def draw() -> str:
     return (f'<svg class="metro-map" viewBox="0 0 {W} {H}" xmlns="http://www.w3.org/2000/svg" '
             f'role="img" aria-labelledby="metro-title">\n'
             f'<title id="metro-title">epidex workflow: gDNA and cDNA reads are split into chunks, '
-            f'demultiplexed, optionally split by genome, trimmed, aligned, tagged, merged and '
-            f'deduplicated, split by epitope, and turned into coverage tracks, fragment files, '
+            f'demultiplexed, optionally split by genome, trimmed, aligned and tagged, '
+            f'deduplicated and split by epitope one range at a time, and turned into coverage tracks, fragment files, '
             f'matrices, a MuData file and an optional QC report.</title>\n{body}\n</svg>\n')
 
 

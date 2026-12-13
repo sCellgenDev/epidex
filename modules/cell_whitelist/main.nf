@@ -16,7 +16,7 @@ process CELL_WHITELIST {
     // builder, so the looms, the h5ad files and the h5mu contain exactly the
     // same cells instead of each applying its own threshold.
     //
-    // From the per-cell tables SPLIT_BY_EPITOPE wrote, not from the BAMs:
+    // From the per-cell tables JOIN_EPITOPE_BAMS wrote, not from the BAMs:
     // summing a few hundred thousand rows takes seconds, reading the BAMs back
     // took five minutes on hg38. Only counts a matrix will hold are compared
     // with the threshold -- see epidex.cells.
