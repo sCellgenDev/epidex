@@ -85,6 +85,10 @@ All notable changes to epidex are listed here. Versions follow
 - The blacklist may be a `.zip` holding one `.bed`, as well as plain or
   gzipped: given as `blacklist`, or found in a genome directory as
   `*blacklist*.zip`. `epidex run` checks a zipped one before the run starts.
+- Development builds can be published as GitHub pre-releases with a `-dev`
+  version (`0.3.3-dev`), image included, so they can be tested outside the
+  cluster; see `containers/RELEASING.md`. The Docker image of a pre-release is
+  tagged with its version only; `:latest` stays on the last full release.
 
 ### Fixed
 

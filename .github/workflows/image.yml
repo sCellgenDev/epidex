@@ -1,5 +1,6 @@
 # Build the Docker image from containers/Dockerfile and publish it as
-# ghcr.io/scellgendev/epidex:<version> (and :latest), for linux/amd64 and
+# ghcr.io/scellgendev/epidex:<version> (and :latest, except for a
+# pre-release), for linux/amd64 and
 # linux/arm64, whenever a release is published. The docker profile pulls that
 # image. Each architecture is built natively on its own runner (no emulation),
 # then the two are joined under one tag.
@@ -104,8 +105,15 @@ jobs:
       - name: Tag both architectures as one image
         working-directory: /tmp/digests
         run: |
-          docker buildx imagetools create \
-            -t "${IMAGE}:${{ steps.version.outputs.version }}" -t "${IMAGE}:latest" \
+          # A pre-release, or any version with a suffix (0.3.3-dev), gets
+          # its own tag only; :latest stays on the last full release. The
+          # version test also covers a manual run, which has no release.
+          version="${{ steps.version.outputs.version }}"
+          tags=(-t "${IMAGE}:${version}")
+          if [ "${{ github.event.release.prerelease }}" != "true" ] && [[ "${version}" != *-* ]]; then
+            tags+=(-t "${IMAGE}:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" \
             $(printf "${IMAGE}@sha256:%s " *)
 
       - name: Show it

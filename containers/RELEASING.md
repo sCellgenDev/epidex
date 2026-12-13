@@ -83,3 +83,27 @@ gh release upload v$v epidex-$v.sif epidex-$v.sif.sha256 --repo scellgendev/epid
 Prefer a new version for anything that changes results: users who already
 downloaded an image keep the old one, and `download_image.sh` does not
 replace an existing image without `--force`.
+
+## A development pre-release
+
+To let testers outside your cluster run work from `development` before it is
+released, publish it as a pre-release with a `-dev` version, for example
+`0.3.3-dev`:
+
+1. Set the version as in step 1 above, on `development`, and push.
+2. Build and check the image as in steps 2 and 3, from that commit.
+3. Release it as a pre-release on `development`:
+
+   ```bash
+   v=0.3.3-dev
+   sha256sum epidex-$v.sif > epidex-$v.sif.sha256
+   gh release create v$v epidex-$v.sif epidex-$v.sif.sha256 \
+       --repo scellgendev/epidex --target development --prerelease \
+       --title "epidex $v (development)" \
+       --notes "Development build for testing; not a release."
+   ```
+
+The tester clones that tag (`git clone --branch v0.3.3-dev ...`) and their
+first `epidex run` downloads the image, as for a release. The Docker image is
+built too and tagged `:0.3.3-dev` only; `:latest` stays on the last full
+release. Before the real release, set the version without `-dev`.
